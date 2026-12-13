@@ -78,6 +78,22 @@ class ScenarioTests(unittest.TestCase):
                     req.side, req.traffic_type = "right", "bus"
                     self.assertTrue(verify(req, evidence))
 
+    def test_ego_lane_change_is_not_a_traffic_cut_in(self):
+        scenario = self.scenario.replace(
+            '<EntityRef entityRef="Traffic"/>', '<EntityRef entityRef="Ego"/>'
+        )
+        scenario = scenario.replace(
+            '<AbsoluteTargetLane value="-2"/>', '<AbsoluteTargetLane value="-3"/>'
+        )
+        self.assertNotEqual(scenario, self.scenario)
+        (self.root / "scenario.xosc").write_text(scenario)
+        (self.root / "road.xodr").write_text(self.road)
+        evidence = analyze(Esmini().run(self.root), self.road)
+        (actor,) = evidence["motion"]["actors"]
+        self.assertIsNotNone(actor["start_s"])  # relative lateral displacement occurred
+        self.assertFalse(actor["cut_in"])
+        self.assertTrue(verify(Requirements(behavior="cut_in"), evidence))
+
     def test_repair_and_strict_threshold(self):
         grade80 = Grade(score=80, explanation="On boundary")
         grade90 = Grade(score=90, explanation="Passed")

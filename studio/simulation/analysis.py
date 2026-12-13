@@ -38,6 +38,7 @@ class Motion:
     def __init__(self):
         self.host = None
         self.actors = {}
+        self.previous_lanes = {}
         self.samples = 0
         self.ego_speed = None
         self.start = self.last = None
@@ -67,10 +68,14 @@ class Motion:
             gap = dx * math.cos(yaw) + dy * math.sin(yaw)
             lateral = -dx * math.sin(yaw) + dy * math.cos(yaw)
             velocity = 3.6 * math.hypot(obj.base.velocity.x, obj.base.velocity.y)
-            same = bool(
-                {lane.value for lane in obj.assigned_lane_id}
-                & {lane.value for lane in ego.assigned_lane_id}
-            )
+            traffic_lanes = {lane.value for lane in obj.assigned_lane_id}
+            ego_lanes = {lane.value for lane in ego.assigned_lane_id}
+            same = bool(traffic_lanes & ego_lanes)
+            previous_traffic, previous_ego = self.previous_lanes.get(obj.id.value, (set(), set()))
+            # The traffic vehicle must enter a lane that Ego already occupied.
+            # Relative displacement by itself also occurs when only Ego changes lanes.
+            entered_ego_lane = bool((traffic_lanes - previous_traffic) & previous_ego & ego_lanes)
+            self.previous_lanes[obj.id.value] = traffic_lanes, ego_lanes
             vehicle = obj.type == obj.TYPE_VEHICLE
             kind = (
                 obj.vehicle_classification.Type.Name(obj.vehicle_classification.type)
@@ -100,7 +105,7 @@ class Motion:
             if (
                 actor["lane_known"]
                 and not actor["began_same_lane"]
-                and same
+                and entered_ego_lane
                 and gap > 0
                 and actor["start_s"] is not None
             ):

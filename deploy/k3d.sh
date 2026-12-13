@@ -14,4 +14,17 @@ kubectl create configmap scenario-model --from-literal=STUDIO_MODEL_URL="${STUDI
 kubectl apply -f deploy/kubernetes.yaml
 kubectl rollout restart deploy/scenario-studio
 kubectl rollout status deploy/scenario-studio --timeout=180s
-exec kubectl port-forward svc/scenario-studio "${PORT:-8080}:8000"
+port=${PORT:-8080}
+pid_file=".runtime/port-forward-$port.pid"
+if [[ -f "$pid_file" ]]; then
+  read -r previous < "$pid_file"
+  if [[ "$previous" =~ ^[0-9]+$ ]] && [[ "$(ps -p "$previous" -o command= || true)" == "kubectl port-forward svc/scenario-studio $port:8000" ]]; then
+    kill -TERM "$previous" 2>/dev/null || true
+    for _ in {1..20}; do
+      if ! kill -0 "$previous" 2>/dev/null; then break; fi
+      sleep 0.1
+    done
+  fi
+fi
+echo "$$" > "$pid_file"
+exec kubectl port-forward svc/scenario-studio "$port:8000"

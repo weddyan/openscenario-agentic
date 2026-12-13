@@ -5,6 +5,7 @@ import argparse
 import json
 import time
 from pathlib import Path
+from uuid import UUID
 
 import httpx
 
@@ -12,15 +13,21 @@ from studio.agent.checks import Requirements, verify
 from studio.validation import validate
 
 
-def check(origin, timeout):
+def check(origin, timeout, run_id=None):
     prompt = (Path(__file__).resolve().parents[1] / "examples/cut-in.txt").read_text().strip()
     with httpx.Client(base_url=origin, timeout=30) as client:
-        response = client.post("/api/runs", json={"prompt": prompt, "threshold": 80})
-        response.raise_for_status()
-        path = "/api/runs/" + response.json()["id"]
+        if run_id is None:
+            response = client.post("/api/runs", json={"prompt": prompt, "threshold": 80})
+            response.raise_for_status()
+            run_id = response.json()["id"]
+        path = "/api/runs/" + UUID(str(run_id)).hex
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            response = client.get(path)
+            try:
+                response = client.get(path)
+            except httpx.TransportError:
+                time.sleep(2)
+                continue
             response.raise_for_status()
             state = response.json()
             if state["stage"] == "failed":
@@ -61,5 +68,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--origin", default="http://127.0.0.1:8080")
     parser.add_argument("--timeout", type=int, default=900)
+    parser.add_argument("--run-id", type=UUID, help="Resume verification of a submitted cut-in run")
     args = parser.parse_args()
-    print(json.dumps(check(args.origin, args.timeout), ensure_ascii=False, indent=2))
+    print(json.dumps(check(args.origin, args.timeout, args.run_id), ensure_ascii=False, indent=2))

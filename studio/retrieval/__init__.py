@@ -15,27 +15,22 @@ from studio.settings import DATA
 from studio.validation import parse
 
 ALIASES = {
-    "并入": "cut in lane change",
-    "快速路": "straight motorway",
-    "并道": "cut in lane change",
-    "切入": "cut in",
-    "跟车": "following follow lead",
-    "减速": "brake deceleration",
-    "公交": "bus",
-    "车道": "lane",
-    "高速": "motorway",
-    "行人": "pedestrian",
+    "emergency break": "emergency brake braking deceleration",
+    "emergency braking": "emergency brake deceleration",
+    "hard braking": "emergency brake deceleration",
+    "highway": "motorway",
     "cutin": "cut in",
     "following": "follow lead",
 }
 
 
 def tokens(text):
-    text = text.lower()
+    words = re.findall(r"[a-z0-9]+", text.lower(), re.ASCII)
+    phrase = " " + " ".join(words) + " "
     for alias, terms in ALIASES.items():
-        if alias in text:
-            text += " " + terms
-    return re.findall(r"[a-z0-9]+|[\u3400-\u9fff]", text)
+        if f" {alias} " in phrase:
+            words.extend(terms.split())
+    return words
 
 
 def vector(words):
@@ -54,6 +49,17 @@ def connect(db):
         "CREATE TABLE IF NOT EXISTS docs(source TEXT, path TEXT, kind TEXT, tags TEXT, vec TEXT, excerpt TEXT, PRIMARY KEY(source,path))"
     )
     conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS terms USING fts5(tags)")
+    if conn.execute("PRAGMA user_version").fetchone()[0] == 0:
+        with conn:
+            for rowid, tags in conn.execute("SELECT rowid, tags FROM docs"):
+                words = re.findall(r"[a-z0-9]+", tags.lower(), re.ASCII)
+                conn.execute(
+                    "UPDATE docs SET tags=?, vec=? WHERE rowid=?",
+                    (" ".join(words), json.dumps(vector(words)), rowid),
+                )
+            conn.execute("DELETE FROM terms")
+            conn.execute("INSERT INTO terms(rowid,tags) SELECT rowid,tags FROM docs")
+            conn.execute("PRAGMA user_version=1")
     return conn
 
 

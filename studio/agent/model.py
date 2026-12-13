@@ -17,6 +17,11 @@ class Draft(BaseModel, extra="forbid"):
     xodr: str | None = None
 
 
+class XmlPair(BaseModel, extra="forbid"):
+    xosc: str = Field(min_length=1)
+    xodr: str = Field(min_length=1)
+
+
 class Grade(BaseModel, extra="forbid"):
     score: int = Field(ge=0, le=100)
     explanation: str = Field(min_length=1)
@@ -42,7 +47,7 @@ def ask(instruction, payload, output):
             "model": MODEL,
             "messages": messages,
             "temperature": 0,
-            "max_tokens": 8192 if output is Draft else 512,
+            "max_tokens": 8192 if output is XmlPair else 512,
             "response_format": (
                 {"type": "json_object"}
                 if os.getenv("STUDIO_JSON_MODE") == "object"

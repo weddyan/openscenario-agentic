@@ -7,11 +7,11 @@ from unittest.mock import patch
 
 from lxml.etree import DocumentInvalid, XMLSyntaxError
 
-from studio.agent import generate, new_run
+from studio.agent import generate, new_run, requirements
 from studio.agent.checks import Requirements, verify
 from studio.agent.highway import Highway, render
 from studio.agent.model import Draft, Grade
-from studio.retrieval import ingest, search
+from studio.retrieval import ingest, search, tokens
 from studio.simulation import Esmini
 from studio.simulation.analysis import analyze, frames
 from studio.validation import validate
@@ -36,7 +36,7 @@ class ScenarioTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "DOCTYPE"):
             validate("<!DOCTYPE OpenSCENARIO>" + self.scenario, self.road)
 
-    def test_bilingual_hybrid_index_and_source_replacement(self):
+    def test_english_hybrid_index_and_source_replacement(self):
         corpus = self.root / "corpus"
         corpus.mkdir()
         (corpus / "cut_in.xosc").write_text(self.scenario)
@@ -44,9 +44,39 @@ class ScenarioTests(unittest.TestCase):
         db = self.root / "index.db"
         for _ in range(2):
             self.assertEqual(ingest(corpus, "mine", db), 2)
-        hits = search("右侧并道", db)
+        hits = search("right lane cut in", db)
         self.assertEqual([h["path"] for h in hits], ["cut_in.xosc", "map.xodr"])
         self.assertTrue(hits[0]["xml"])
+
+    def test_two_leads_braking(self):
+        prompt = (
+            Path(__file__).resolve().parents[1] / "examples/emergency-braking.txt"
+        ).read_text()
+        req = requirements(prompt, [])
+        self.assertEqual(req.minimum_initial_kmh, 80)
+        for side in ("left", "right"):
+            directory = self.root / side
+            directory.mkdir()
+            spec = Highway(
+                behavior="lead_braking",
+                lanes_per_direction=2,
+                ego_kmh=80,
+                traffic_kmh=85,
+                side=side,
+            )
+            scenario, road = render(spec)
+            validate(scenario, road)
+            (directory / "scenario.xosc").write_text(scenario)
+            (directory / "road.xodr").write_text(road)
+            evidence = analyze(Esmini().run(directory), road)
+            self.assertEqual(bool(verify(req, evidence)), side == "right")
+            self.assertTrue(verify(req.model_copy(update={"minimum_initial_kmh": 90}), evidence))
+
+    def test_english_terms_and_emergency_brake_spelling(self):
+        terms = tokens("An emergency break on the highway " + chr(0x9053))
+        self.assertIn("brake", terms)
+        self.assertIn("motorway", terms)
+        self.assertTrue(all(term.isascii() for term in terms))
 
     def test_bad_trace(self):
         path = self.root / "broken.osi"
@@ -106,9 +136,9 @@ class ScenarioTests(unittest.TestCase):
                 "studio.agent.ask",
                 side_effect=[
                     Draft(xosc="bad", xodr="bad"),
-                    Draft(highway=self.spec),
+                    Draft(xosc=self.scenario, xodr=self.road),
                     grade80,
-                    Draft(highway=self.spec),
+                    Draft(xosc=self.scenario, xodr=self.road),
                     grade90,
                 ],
             ),
@@ -132,7 +162,10 @@ class ScenarioTests(unittest.TestCase):
             patch("studio.agent.requirements", return_value=Requirements()),
             patch(
                 "studio.agent.ask",
-                side_effect=[Draft(highway=self.spec), Grade(score=100, explanation="ok")],
+                side_effect=[
+                    Draft(xosc=self.scenario, xodr=self.road),
+                    Grade(score=100, explanation="ok"),
+                ],
             ),
             patch("studio.agent.tool", side_effect=[{}, {"evidence": {}}]),
             patch("studio.agent.verify", return_value=["cut_in"]),

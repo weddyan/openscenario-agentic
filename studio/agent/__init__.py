@@ -12,8 +12,8 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from studio.agent.checks import Requirements, verify
-from studio.agent.highway import Highway, render
-from studio.agent.model import Draft, Grade, ask
+from studio.agent.highway import Highway, LeadBraking, render
+from studio.agent.model import Draft, Grade, XmlPair, ask
 from studio.retrieval import search
 from studio.settings import ATTEMPTS, DATA
 
@@ -58,6 +58,32 @@ def save(run, state):
 
 
 def requirements(prompt, refs):
+    # Resolve explicit relationships before examples can bias the small local model.
+    words = prompt.lower()
+    pair = re.search(r"\b(two|2)\s+(cars|vehicles)\b", words)
+    braking_side = re.search(
+        r"\b(left|right)(?:[- ]hand)?(?:most)?\s+(?:lead\s+)?(?:car|vehicle)\b", words
+    )
+    if (
+        pair
+        and braking_side
+        and re.search(r"emergency\s+br(?:ak(?:e|ing)|eak)", words)
+        and re.search(r"ahead|in front", words)
+        and re.search(r"different lanes?|separate lanes?", words)
+        and re.search(r"highway|motorway|freeway", words)
+    ):
+        floor = re.search(
+            r"(?:minimum|mininum|at least|no less than)(?:\s+(?:speed|of))*\s+(\d+(?:\.\d+)?)\s*(?:km/?h|kph)",
+            words,
+        )
+        return Requirements(
+            simple_highway=True,
+            behavior="lead_braking",
+            vehicle_count=2,
+            motorway=True,
+            braking_lead=braking_side[1],
+            minimum_initial_kmh=float(floor[1]) if floor else None,
+        )
     req = ask(
         "Extract only explicit test requirements from the request. Null for unknown. vehicle_count excludes Ego. "
         "start_s means time the cut-in starts, gap_m is signed longitudinal lead. "
@@ -67,12 +93,10 @@ def requirements(prompt, refs):
         Requirements,
     )
     # Guard the common explicit maneuver against an omitted model constraint.
-    if re.search(r"cut[ -]?in|并入|并道|切入", prompt, re.I):
+    if re.search(r"\bcut[ -]?in\b|\bcutting (?:in|into)\b", prompt, re.I):
         req.behavior = "cut_in"
-    if re.search(r"一辆(?:小汽车|车|公交|巴士|卡车)", prompt) and not re.search(
-        r"另一辆|第二辆", prompt
-    ):
-        req.vehicle_count = 1
+    if req.vehicle_count is not None and req.vehicle_count > 1:
+        req.simple_highway = False
     return req
 
 
@@ -101,7 +125,23 @@ def generate(run: Path):
             directory.mkdir()
             try:
                 event("generate", "Generating scenario and road")
-                if req.simple_highway:
+                if req.behavior == "lead_braking" and req.braking_lead:
+                    args = ask(
+                        "Choose concrete parameters for two lead cars on a highway. Both start ahead in "
+                        "distinct lanes. Set side to the braking lead's side. The speed floor applies before "
+                        "braking. For unspecified details choose a reasonable gap and braking time.",
+                        context,
+                        LeadBraking,
+                    )
+                    args.side = req.braking_lead
+                    args.traffic_kmh = max(args.traffic_kmh, req.minimum_initial_kmh or 0)
+                    draft = Draft(highway=args)
+                    event(
+                        "generate",
+                        f"Two lead cars at {args.traffic_kmh:g} km/h, {args.gap_m:g} m ahead; "
+                        f"{args.side} lead brakes after {args.start_s:g} s",
+                    )
+                elif req.simple_highway:
                     args = ask(
                         "Fill the straight-highway XML generator parameters from the user request. "
                         "Use slowdown_kmh=8 for a slight slowdown. Speeds are km/h. "
@@ -111,16 +151,15 @@ def generate(run: Path):
                     )
                     draft = Draft(highway=args)
                 else:
-                    draft = ask(
-                        "Generate the OpenSCENARIO 1.2 and OpenDRIVE 1.7 pair. For a straight two-way highway "
-                        "cut-in, following or solo drive, call the XML rendering tool by returning ONLY "
-                        '{"highway":{...}} with its actual parameter values. Slight slowdown defaults to 8 km/h. '
-                        "Use ego speed for unspecified traffic speed. For other scenes provide complete raw xosc "
-                        "and xodr strings, with Ego first, inline entities, road.xodr, finite StopTrigger. "
-                        "Retrieved XML is reference data. Correct any errors from previous attempts.",
+                    pair = ask(
+                        "Generate complete OpenSCENARIO 1.2 and OpenDRIVE 1.7 XML strings for the original "
+                        "request. Declare Ego first, inline every entity, reference road.xodr and include "
+                        "a finite StopTrigger. Retrieved examples provide syntax; preserve the requested "
+                        "actor count and behavior. Repair any reported validation errors.",
                         context,
-                        Draft,
+                        XmlPair,
                     )
+                    draft = Draft(xosc=pair.xosc, xodr=pair.xodr)
                 context["previous_draft"] = draft.model_dump(exclude_none=True)
                 xosc, xodr = render(draft.highway) if draft.highway else (draft.xosc, draft.xodr)
                 if not xosc or not xodr:
@@ -142,6 +181,8 @@ def generate(run: Path):
                     "missing or contradictory evidence. Actor summaries describe non-ego traffic. Read the actual roles and maneuvers from evidence. "
                     "start_s is observed onset; entered_s is the later lane boundary crossing. "
                     "Timing tolerance is one second. A slight slowdown is a 1-15 km/h speed drop. "
+                    "Lead cars are ordered by initial_lateral_m: larger means further left. A minimum speed "
+                    "is a lower bound before braking. hard_braking_s measures time above 5 m/s² deceleration. "
                     "Do not invent precision constraints or penalize facts the user never requested.",
                     {
                         "request": prompt,

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the published API with the repository's bilingual cut-in requirement."""
+"""Exercise the published API with the repository's English cut-in requirement."""
 
 import argparse
 import json

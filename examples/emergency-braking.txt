@@ -1,0 +1,1 @@
+give me one scenario where 2 cars driving in front of ego car on the highway, in different lane, with speed mininum of 80 kmh and the left car in the front is going to do a emergency break

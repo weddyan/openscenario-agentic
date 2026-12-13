@@ -9,9 +9,11 @@ from pydantic import BaseModel
 
 class Requirements(BaseModel, extra="forbid"):
     simple_highway: bool = False
-    behavior: Literal["cut_in", "following", "free_drive"] | None = None
+    behavior: Literal["cut_in", "following", "free_drive", "lead_braking"] | None = None
     lanes_per_direction: int | None = None
     vehicle_count: int | None = None
+    minimum_initial_kmh: float | None = None
+    braking_lead: Literal["left", "right"] | None = None
     ego_kmh: float | None = None
     traffic_type: Literal["car", "bus", "truck"] | None = None
     side: Literal["left", "right"] | None = None
@@ -36,6 +38,24 @@ def verify(req, evidence):
         failures.append("motorway")
     if req.behavior == "free_drive" and not motion["free_drive"]:
         failures.append("free drive")
+    if req.behavior == "lead_braking":
+        leads = sorted(motion["actors"], key=lambda a: a["initial_lateral_m"], reverse=True)
+        if len(leads) != 2 or not all(
+            a["vehicle"] and a["type"] == "car" and a["initial_gap_m"] > 0 for a in leads
+        ):
+            failures.append("two cars ahead of Ego")
+        elif not all(a["initial_lanes"] for a in leads) or set(leads[0]["initial_lanes"]) & set(
+            leads[1]["initial_lanes"]
+        ):
+            failures.append("lead cars start in different lanes")
+        else:
+            braker = leads[0 if req.braking_lead == "left" else 1]
+            if braker["hard_braking_s"] < 0.25:
+                failures.append(f"{req.braking_lead} lead emergency braking")
+        if req.minimum_initial_kmh is not None and any(
+            a["initial_kmh"] + 0.01 < req.minimum_initial_kmh for a in leads
+        ):
+            failures.append("lead cars below the minimum initial speed")
     needs_actor = req.behavior in ("cut_in", "following") or any(
         v is not None
         for v in (req.traffic_type, req.side, req.gap_m, req.start_s, req.slight_slowdown)

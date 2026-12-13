@@ -39,6 +39,7 @@ class Motion:
         self.host = None
         self.actors = {}
         self.previous_lanes = {}
+        self.previous_speed = {}
         self.samples = 0
         self.ego_speed = None
         self.start = self.last = None
@@ -87,6 +88,9 @@ class Motion:
                 {
                     "vehicle": vehicle,
                     "type": "car" if kind.endswith("_car") else kind,
+                    "initial_lanes": sorted(traffic_lanes),
+                    "peak_deceleration_mps2": 0.0,
+                    "hard_braking_s": 0.0,
                     "initial_gap_m": round(gap, 2),
                     "initial_lateral_m": lateral,
                     "side": "right" if lateral < -1 else "left" if lateral > 1 else "same",
@@ -113,6 +117,15 @@ class Motion:
                 if actor["entered_s"] is None:
                     actor["entered_s"] = round(t, 2)
             actor["always_ahead_same"] &= same and gap > 0
+            previous_t, previous_kmh = self.previous_speed.get(obj.id.value, (t, velocity))
+            if t > previous_t:
+                deceleration = (previous_kmh - velocity) / (3.6 * (t - previous_t))
+                actor["peak_deceleration_mps2"] = max(
+                    actor["peak_deceleration_mps2"], round(deceleration, 2)
+                )
+                if deceleration >= 5:
+                    actor["hard_braking_s"] += t - previous_t
+            self.previous_speed[obj.id.value] = t, velocity
             actor["final_kmh"] = velocity
 
     def result(self):

@@ -33,7 +33,7 @@ function results(run) {
     'Ego · ' + motion.ego_kmh + ' km/h at start',
     ...motion.actors.map(actor => 'Traffic · ' + actor.type + ' · ' + actor.initial_gap_m + ' m longitudinal offset · ' +
       (actor.cut_in ? 'cut-in at ' + actor.start_s + ' s, entered ego lane at ' + actor.entered_s + ' s' :
-       actor.following ? 'lead vehicle' : 'observed actor') + ' · ' + actor.initial_kmh.toFixed(1) + ' → ' + actor.final_kmh.toFixed(1) + ' km/h')
+       actor.hard_braking_s >= 0.25 ? 'emergency braking at up to ' + actor.peak_deceleration_mps2 + ' m/s²' : actor.following ? 'lead vehicle' : 'observed actor') + ' · ' + actor.initial_kmh.toFixed(1) + ' → ' + actor.final_kmh.toFixed(1) + ' km/h')
   ];
   for (const line of lines) {
     const row = document.createElement('p'); row.textContent = line; observations.append(row);
@@ -51,22 +51,44 @@ function results(run) {
   detail.append(summary,pre); box.append(title,info,observations,actions,detail);
 }
 async function follow(id) {
-  let seen=0;
+  let seen=0, lastStage='', since=Date.now(), disconnects=0;
   $('submit').disabled=true;
   try {
     for(;;) {
-      const run=await api('/api/runs/'+id);
+      let run;
+      try {
+        run = await api('/api/runs/'+id);
+        disconnects = 0;
+      } catch (error) {
+        if (++disconnects > 5) throw error;
+        $('run-status').textContent = 'Reconnecting to run…';
+        await new Promise(resolve=>setTimeout(resolve,1500));
+        continue;
+      }
+      if (!seen && !$('prompt').value) $('prompt').value=run.prompt;
+      if (run.stage !== lastStage) { since=Date.now(); lastStage=run.stage; }
+      const elapsed=Math.floor((Date.now()-since)/1000);
+      $('run-status').textContent = (run.attempt ? 'Attempt '+run.attempt+' · ' : '') +
+        ((stages.find(([key])=>key===run.stage)||[null,run.stage])[1]) +
+        (['failed','complete'].includes(run.stage) ? '' : ' · '+elapsed+' s');
       progress(run.stage);
       for(const event of run.events.slice(seen)) message(event.message);
       seen=run.events.length;
       if(run.stage==='complete'){results(run);break;}
-      if(run.stage==='failed') break;
+      if(run.stage==='failed') {
+        const heading=document.createElement('h2'), reason=document.createElement('p');
+        heading.textContent='Scenario generation failed';
+        reason.textContent=run.failures?.length ? run.failures.join('. ') : run.events.at(-1)?.message.slice(0,400);
+        $('results').replaceChildren(heading,reason);
+        $('submit').textContent='Retry scenario';
+        break;
+      }
       await new Promise(resolve=>setTimeout(resolve,900));
     }
   } finally {$('submit').disabled=false;}
 }
 $('form').onsubmit=async e=>{
-  e.preventDefault(); $('results').replaceChildren(); $('submit').disabled=true;
+  e.preventDefault(); $('submit').textContent='Run scenario'; $('run-status').textContent='Submitting…'; $('results').replaceChildren(); $('submit').disabled=true;
   const prompt=$('prompt').value; message(prompt,true);
   try{
     const r=await api('/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,threshold:Number($('threshold').value)})});

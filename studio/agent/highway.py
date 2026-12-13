@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 
 class Highway(BaseModel, extra="forbid"):
-    behavior: Literal["cut_in", "following", "free_drive"]
+    behavior: Literal["cut_in", "following", "free_drive", "lead_braking"]
     lanes_per_direction: int = Field(ge=1, le=8)
     ego_kmh: float = Field(ge=1, le=250)
     gap_m: float = Field(default=100, ge=3, le=1000)
@@ -16,6 +16,11 @@ class Highway(BaseModel, extra="forbid"):
     slowdown_kmh: float = Field(default=0, ge=0, le=100)
     side: Literal["right", "left"] = "right"
     traffic_type: Literal["car", "bus", "truck"] = "car"
+
+
+class LeadBraking(Highway):
+    behavior: Literal["lead_braking"] = "lead_braking"
+    lanes_per_direction: int = Field(default=2, ge=2, le=8)
 
 
 def add(parent, tag, **attrs):
@@ -41,8 +46,8 @@ def trigger(parent, name, t):
 
 
 def render(spec: Highway):
-    if spec.behavior == "cut_in" and spec.lanes_per_direction < 2:
-        raise ValueError("Cut-in requires adjacent lanes")
+    if spec.behavior in ("cut_in", "lead_braking") and spec.lanes_per_direction < 2:
+        raise ValueError("This maneuver requires adjacent lanes")
     duration = spec.start_s + 8
     road = Element("OpenDRIVE")
     add(road, "header", revMajor=1, revMinor=7)
@@ -93,7 +98,12 @@ def render(spec: Highway):
         (-1 if spec.side == "right" else 1) if spec.behavior == "cut_in" else 0
     )
     actors = [("Ego", "car", ego_lane, 10, spec.ego_kmh)]
-    if spec.behavior != "free_drive":
+    if spec.behavior == "lead_braking":
+        leads = [("LeftLead", -1), ("RightLead", -2)]
+        braking_actor = "LeftLead" if spec.side == "left" else "RightLead"
+        for name, lane in leads:
+            actors.append((name, "car", lane, 10 + spec.gap_m, spec.traffic_kmh))
+    elif spec.behavior != "free_drive":
         actors.append(
             ("Traffic", spec.traffic_type, traffic_lane, 10 + spec.gap_m, spec.traffic_kmh)
         )
@@ -130,7 +140,9 @@ def render(spec: Highway):
     act = add(add(board, "Story", name="Highway"), "Act", name="Drive")
     group = add(act, "ManeuverGroup", name="TrafficBehavior", maximumExecutionCount=1)
     add(
-        add(group, "Actors", selectTriggeringEntities="false"), "EntityRef", entityRef=actors[-1][0]
+        add(group, "Actors", selectTriggeringEntities="false"),
+        "EntityRef",
+        entityRef=braking_actor if spec.behavior == "lead_braking" else actors[-1][0],
     )
     event = add(add(group, "Maneuver", name="Drive"), "Event", name="Motion", priority="overwrite")
     if spec.behavior == "cut_in":
@@ -149,7 +161,11 @@ def render(spec: Highway):
         if spec.behavior == "free_drive"
         else max(0, spec.traffic_kmh - spec.slowdown_kmh)
     )
-    speed(add(event, "Action", name="SetSpeed"), target, 3)
+    if spec.behavior == "lead_braking":
+        # A linear ramp from cruising speed to rest at 7 m/s².
+        speed(add(event, "Action", name="EmergencyBrake"), 0, spec.traffic_kmh / 3.6 / 7)
+    else:
+        speed(add(event, "Action", name="SetSpeed"), target, 3)
     trigger(event, "StartTrigger", spec.start_s)
     trigger(act, "StartTrigger", 0)
     trigger(board, "StopTrigger", duration)

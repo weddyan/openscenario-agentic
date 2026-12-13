@@ -1,0 +1,36 @@
+"""Two independent stdio MCP services, also callable as normal Python functions."""
+
+import re
+import sys
+
+from mcp.server.fastmcp import FastMCP
+
+from studio.settings import DATA, SIM_TIMEOUT
+from studio.simulation import simulator
+from studio.simulation.analysis import analyze
+from studio.validation import validate
+
+
+def run_trace(run_id: str, attempt: int, prompt: str) -> dict:
+    if not re.fullmatch("[0-9a-f]{32}", run_id) or not 1 <= attempt <= 20 or not prompt.strip():
+        raise ValueError("Invalid run, attempt or prompt")
+    directory = DATA / "runs" / run_id / str(attempt)
+    scenario, road = [(directory / name).read_text() for name in ("scenario.xosc", "road.xodr")]
+    validate(scenario, road)
+    trace = simulator().run(directory, SIM_TIMEOUT)
+    return {"prompt": prompt, "evidence": analyze(trace, road)}
+
+
+def serve(service):
+    server = FastMCP("Scenario Studio " + service)
+    if service == "validator":
+        server.tool()(validate)
+    elif service == "simulator":
+        server.tool()(run_trace)
+    else:
+        raise ValueError("Expected validator or simulator")
+    server.run()
+
+
+if __name__ == "__main__":
+    serve(sys.argv[1])

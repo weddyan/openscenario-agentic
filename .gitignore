@@ -221,3 +221,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local corpus, models, runtimes and generated runs
+.runtime/
+.studio/
+*.egg-info/

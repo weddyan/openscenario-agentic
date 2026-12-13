@@ -1,0 +1,148 @@
+"""Streaming OSI ground truth reader and actor-level maneuver evidence."""
+
+import math
+import struct
+import sys
+from importlib.metadata import entry_points
+from typing import Protocol
+
+from studio.settings import SOURCE
+from studio.validation import parse
+
+
+class Analyzer(Protocol):
+    def observe(self, frame) -> None: ...
+    def result(self) -> dict: ...
+
+
+def frames(path):
+    bindings = str(SOURCE / "scripts")
+    if bindings not in sys.path:
+        sys.path.insert(0, bindings)
+    from osi3.osi_groundtruth_pb2 import GroundTruth
+
+    with path.open("rb") as stream:
+        while header := stream.read(4):
+            if len(header) != 4:
+                raise ValueError("Truncated OSI frame header")
+            (size,) = struct.unpack("<I", header)
+            if not 0 < size <= 64 * 1024 * 1024:
+                raise ValueError("Invalid OSI frame size")
+            payload = stream.read(size)
+            if len(payload) != size:
+                raise ValueError("Truncated OSI frame")
+            yield GroundTruth.FromString(payload)
+
+
+class Motion:
+    def __init__(self):
+        self.host = None
+        self.actors = {}
+        self.samples = 0
+        self.ego_speed = None
+        self.start = self.last = None
+
+    def observe(self, frame):
+        t = frame.timestamp.seconds + frame.timestamp.nanos / 1e9
+        if frame.HasField("host_vehicle_id"):
+            self.host = frame.host_vehicle_id.value
+        ego = next((o for o in frame.moving_object if o.id.value == self.host), None)
+        if ego is None:
+            return
+        if self.last is not None and t < self.last:
+            raise ValueError("Nonmonotonic trace")
+        self.last = t
+        if self.start is None:
+            self.start = t
+            self.ego_speed = 3.6 * math.hypot(ego.base.velocity.x, ego.base.velocity.y)
+        self.samples += 1
+        yaw = ego.base.orientation.yaw
+        for obj in frame.moving_object:
+            if obj.id.value == self.host:
+                continue
+            dx, dy = (
+                obj.base.position.x - ego.base.position.x,
+                obj.base.position.y - ego.base.position.y,
+            )
+            gap = dx * math.cos(yaw) + dy * math.sin(yaw)
+            lateral = -dx * math.sin(yaw) + dy * math.cos(yaw)
+            velocity = 3.6 * math.hypot(obj.base.velocity.x, obj.base.velocity.y)
+            same = bool(
+                {lane.value for lane in obj.assigned_lane_id}
+                & {lane.value for lane in ego.assigned_lane_id}
+            )
+            vehicle = obj.type == obj.TYPE_VEHICLE
+            kind = (
+                obj.vehicle_classification.Type.Name(obj.vehicle_classification.type)
+                .lower()
+                .removeprefix("type_")
+            )
+            actor = self.actors.setdefault(
+                obj.id.value,
+                {
+                    "vehicle": vehicle,
+                    "type": "car" if kind.endswith("_car") else kind,
+                    "initial_gap_m": round(gap, 2),
+                    "initial_lateral_m": lateral,
+                    "side": "right" if lateral < -1 else "left" if lateral > 1 else "same",
+                    "initial_kmh": velocity,
+                    "final_kmh": velocity,
+                    "start_s": None,
+                    "began_same_lane": same,
+                    "lane_known": bool(obj.assigned_lane_id and ego.assigned_lane_id),
+                    "cut_in": False,
+                    "always_ahead_same": True,
+                    "entered_s": None,
+                },
+            )
+            if actor["start_s"] is None and abs(lateral - actor["initial_lateral_m"]) > 0.1:
+                actor["start_s"] = round(t, 2)
+            if (
+                actor["lane_known"]
+                and not actor["began_same_lane"]
+                and same
+                and gap > 0
+                and actor["start_s"] is not None
+            ):
+                actor["cut_in"] = True
+                if actor["entered_s"] is None:
+                    actor["entered_s"] = round(t, 2)
+            actor["always_ahead_same"] &= same and gap > 0
+            actor["final_kmh"] = velocity
+
+    def result(self):
+        if self.samples < 2 or self.last <= self.start:
+            raise ValueError("Insufficient OSI ground truth")
+        for a in self.actors.values():
+            a["slowdown_kmh"] = round(a["initial_kmh"] - a["final_kmh"], 2)
+            a["following"] = a["always_ahead_same"] and self.last - self.start >= 1
+        return {
+            "samples": self.samples,
+            "duration_s": self.last - self.start,
+            "ego_kmh": round(self.ego_speed, 2),
+            "vehicle_count_excluding_ego": sum(a["vehicle"] for a in self.actors.values()),
+            "free_drive": not self.actors,
+            "actors": list(self.actors.values()),
+        }
+
+
+def analyze(trace, road):
+    observers = {"motion": Motion()}
+    for ep in entry_points(group="scenario_studio.analyzers"):
+        observers[ep.name] = ep.load()()
+    for frame in frames(trace):
+        for observer in observers.values():
+            observer.observe(frame)
+    result = {key: obj.result() for key, obj in observers.items()}
+    result["road_sections"] = [
+        {
+            "road": r.get("id"),
+            "s": s.get("s"),
+            "left": len(s.xpath("left/lane[@type='driving']")),
+            "right": len(s.xpath("right/lane[@type='driving']")),
+            "types": r.xpath("type/@type"),
+        }
+        for r in parse(road).findall("road")
+        for s in r.findall("lanes/laneSection")
+    ]
+    return result

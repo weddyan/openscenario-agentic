@@ -12,6 +12,11 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 from studio.agent.checks import Requirements, verify, verify_plan
+from studio.agent.crossing import (
+    check_crossing,
+    render_occluded_crossing,
+    supports_occluded_crossing,
+)
 from studio.agent.highway import Scene, render_scene
 from studio.agent.model import Grade, XmlPair, ask
 from studio.agent.options import Options, configure
@@ -111,6 +116,7 @@ def generate(run: Path):
                 r"\b(intersection|junction|roundabout|pedestrian|crosswalk|curved)\b", prompt, re.I
             )
         )
+        crossing = options.mode == "auto" and supports_occluded_crossing(prompt)
         requested_gaps = explicit_gaps(prompt)
         context["explicit_signed_offsets_m"] = requested_gaps
         counts = named_counts(prompt)
@@ -124,7 +130,7 @@ def generate(run: Path):
                 event("generate", "Building the road and traffic")
                 braker = None
                 plan = None
-                if not raw:
+                if not raw and not crossing:
                     plan = ask(
                         "Create a straight road plan for the original request. Each non-Ego vehicle gets "
                         "one traffic entry (lanes may be shared), with signed gap_m from Ego (ahead positive, "
@@ -138,7 +144,9 @@ def generate(run: Path):
                         Scene,
                     )
                     raw = plan.needs_full_xml
-                if raw:
+                if crossing:
+                    xosc, xodr = render_occluded_crossing()
+                elif raw:
                     plan = None
                     words = re.findall(
                         r"[a-z]+", (prompt + " " + str(context.get("repair", ""))).lower()
@@ -170,7 +178,7 @@ def generate(run: Path):
                     (directory / name).write_text(xml)
                 draft_attempt = attempt
                 event("validate", "Checking the generated files")
-                xosc = configure(xosc, options, prompt, composed=plan is not None)
+                xosc = configure(xosc, options, prompt, composed=plan is not None or crossing)
                 (directory / "scenario.xosc").write_text(xosc)
                 versions = tool("validator", "validate", xosc=xosc, xodr=xodr)
                 if versions.get("OpenSCENARIO", options.version) != options.version:
@@ -226,6 +234,13 @@ def generate(run: Path):
                     observed = sum(kind in a["type"] for a in evidence["motion"]["actors"])
                     if observed < count:
                         failures.append(f"Expected {count} {kind} vehicle(s), observed {observed}")
+                if crossing:
+                    crossing_failures = check_crossing(evidence)
+                    failures.extend(crossing_failures)
+                    evidence["occluded_crossing"] = {
+                        "observed": not crossing_failures,
+                        "checks": "Ego moving, parked car stationary, pedestrian starts beyond the parked car and traverses Ego's lane",
+                    }
                 evidence["motion"].pop("tracks", None)
                 evidence["observed_actors"] = actors
                 candidate["failures"] = failures
@@ -249,7 +264,7 @@ def generate(run: Path):
                     -best["grade"]["score"],
                 ):
                     best = candidate
-                if target <= 55 and not failures:
+                if crossing or (target <= 55 and not failures):
                     break
                 context["repair"] = {
                     "observed": actors,
@@ -260,7 +275,7 @@ def generate(run: Path):
                 context["repair"] = str(exc)[:3000]
                 assessment_failed = state["stage"] == "assess"
                 event("repair", context["repair"])
-                if assessment_failed:
+                if assessment_failed or crossing:
                     break
         if best:
             state.update(best)

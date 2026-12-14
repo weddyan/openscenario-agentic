@@ -1,75 +1,45 @@
 # Generation agent
 
-The agent coordinates retrieval, model generation, validation, simulation,
-evidence checks, and repair. The CLI and web worker use the same agent and
-store each run under `STUDIO_DATA/runs/<run-id>/`.
+The agent coordinates retrieval, model generation, validation, simulation, evidence checks, and repair. The CLI and web worker use the same agent and store each run under `STUDIO_DATA/runs/<run-id>/`.
 
 ## Run lifecycle
 
 For each attempt, the agent:
 
-1. Retrieves scenario examples and a compatible road from the configured
-   retrieval backend.
+1. Retrieves scenario examples and a compatible road from the configured retrieval backend.
 2. Selects a typed planner or full-XML generation route.
 3. Writes `scenario.xosc` and `road.xodr` into the attempt directory.
 4. Calls the validator and simulator through their MCP stdio services.
 5. Compares measured OSI evidence with the plan and explicit requirements.
-6. If needed, feeds actionable diagnostics into another attempt, subject to
-   the configured attempt budget.
+6. If needed, feeds actionable diagnostics into another attempt, subject to the configured attempt budget.
 
-The run directory retains the files for each attempt. A completed simulation
-remains available for inspection even if a later repair or model assessment
-does not succeed. Treat any draft that did not pass validation and simulation
-as unvalidated.
+The run directory retains the files for each attempt. A completed simulation remains available for inspection even if a later repair or model assessment does not succeed. Treat any draft that did not pass validation and simulation as unvalidated.
 
 ## Generation routes
 
 ### Typed scenes
 
-The highway composer represents `Ego` and `Traffic1` through `Traffic16`.
-Lane 1 is the leftmost lane. Vehicles have an initial lane, speed, and signed
-longitudinal gap; a positive gap places a vehicle ahead of Ego. Timed actions
-can change speed, lane, or both. An action can also specify `within_m` and a
-relative actor, so that its trigger depends on a measured separation as well
-as its scheduled time.
+The highway composer represents `Ego` and `Traffic1` through `Traffic16`. Lane 1 is the leftmost lane. Vehicles have an initial lane, speed, and signed longitudinal gap; a positive gap places a vehicle ahead of Ego. Timed actions can change speed, lane, or both. An action can also specify `within_m` and a relative actor, so that its trigger depends on a measured separation as well as its scheduled time.
 
-Typed scenes are compiled to self-contained XML on the supported straight
-road. The simulator evidence is compared against the plan, including initial
-placement, speed, actor type, lane, action timing, and action endpoints.
+Typed scenes are compiled to self-contained XML on the supported straight road. The simulator evidence is compared against the plan, including initial placement, speed, actor type, lane, action timing, and action endpoints.
 
-In auto mode, a separate junction plan can compile supported straight-through
-traffic on the pinned Vector NCAP intersection map. The planner reports
-unsupported requests such as traffic lights, turns, pedestrians, or timed
-junction actions rather than treating them as implemented. Use full-XML mode
-for other topologies, while accounting for the validator profile and
-simulator's feature coverage.
+In auto mode, a separate junction plan can compile supported straight-through traffic on the pinned Vector NCAP intersection map. The planner reports unsupported requests such as traffic lights, turns, pedestrians, or timed junction actions rather than treating them as implemented. Use full-XML mode for other topologies, while accounting for the validator profile and simulator's feature coverage.
 
 ### Full XML
 
-Full-XML generation asks the model to author both documents. Use it for road
-layouts and actions that do not fit the typed representation:
+Full-XML generation asks the model to author both documents. Use it for road layouts and actions that do not fit the typed representation:
 
 ```bash
 scenario-studio generate "Describe the complete scenario" --mode xml
 ```
 
-The route still uses the normal validation, simulation, and evidence pipeline.
-Its coverage depends on the selected model, the validator's standalone
-profile, and the simulator. Inspect the returned artifacts for important
-behaviors.
+The route still uses the normal validation, simulation, and evidence pipeline. Its coverage depends on the selected model, the validator's standalone profile, and the simulator. Inspect the returned artifacts for important behaviors.
 
 ## Requirements and acceptance checks
 
-[`checks.py`](checks.py) defines explicit measurable requirements and
-compares them to simulation evidence. New measurements should be implemented
-in the [simulation analyzer](../simulation/README.md); add a hard check here
-when the measured behavior must gate acceptance.
+[`checks.py`](checks.py) defines explicit measurable requirements and compares them to simulation evidence. New measurements should be implemented in the [simulation analyzer](../simulation/README.md); add a hard check here when the measured behavior must gate acceptance.
 
-Additional project checks can be registered using the
-`scenario_studio.checks` Python entry point group. A check receives a
-`Requirements` object and the complete analyzer evidence dictionary and
-returns a list of failed checks. An empty list means the plugin found no
-additional failures.
+Additional project checks can be registered using the `scenario_studio.checks` Python entry point group. A check receives a `Requirements` object and the complete analyzer evidence dictionary and returns a list of failed checks. An empty list means the plugin found no additional failures.
 
 ```python
 def check(requirements, evidence):
@@ -87,23 +57,12 @@ Register the callable in the contributing package's `pyproject.toml`:
 my_checks = "my_package.checks:check"
 ```
 
-Install the package in the same environment as Scenario Studio and restart
-the process so its entry point is discovered. Add a focused regression test
-for each new acceptance rule.
+Install the package in the same environment as Scenario Studio and restart the process so its entry point is discovered. Add a focused regression test for each new acceptance rule.
 
 ## Model configuration and debugging
 
-Model settings are read when the process starts. `STUDIO_MODEL_URL` selects
-the OpenAI-compatible endpoint, `STUDIO_MODEL` selects the model, and
-`STUDIO_API_KEY` supplies an optional credential. Set
-`STUDIO_JSON_MODE=object` only for providers that require JSON-object mode
-instead of the default structured-output mode. `STUDIO_MODEL_TIMEOUT` and
-`STUDIO_ATTEMPTS` control the request timeout and effective repair budget.
+Model settings are read when the process starts. `STUDIO_MODEL_URL` selects the OpenAI-compatible endpoint, `STUDIO_MODEL` selects the model, and `STUDIO_API_KEY` supplies an optional credential. Set `STUDIO_JSON_MODE=object` only for providers that require JSON-object mode instead of the default structured-output mode. `STUDIO_MODEL_TIMEOUT` and `STUDIO_ATTEMPTS` control the request timeout and effective repair budget.
 
-The web workspace can display the exact model messages recorded for a run.
-They may contain the original brief, retrieved excerpts, generated XML, or
-repair diagnostics; protect them as run data.
+The web workspace can display the exact model messages recorded for a run. They may contain the original brief, retrieved excerpts, generated XML, or repair diagnostics; protect them as run data.
 
-For the complete configuration list and installation commands, see the
-[top-level guide](../../README.md). For HTTP workflow and run-artifact
-behavior, see the [web workspace guide](../web/README.md).
+For the complete configuration list and installation commands, see the [top-level guide](../../README.md). For HTTP workflow and run-artifact behavior, see the [web workspace guide](../web/README.md).

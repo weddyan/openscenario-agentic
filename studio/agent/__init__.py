@@ -16,6 +16,7 @@ from studio.agent.highway import Scene, render_scene
 from studio.agent.model import Grade, XmlPair, ask
 from studio.agent.options import Options, configure
 from studio.agent.placement import (
+    apply_cut_in_lanes,
     apply_speed_targets,
     braking_actor,
     explicit_gaps,
@@ -160,6 +161,7 @@ def generate(run: Path):
                     context["previous_xml"] = pair.model_dump()
                 else:
                     reconcile(plan, requested_gaps, counts)
+                    apply_cut_in_lanes(plan, prompt)
                     apply_speed_targets(plan, prompt)
                     braker = braking_actor(plan, prompt)
                     context["previous_plan"] = plan.model_dump(exclude_none=True)
@@ -200,6 +202,21 @@ def generate(run: Path):
                         Requirements(vehicle_count=len(plan.traffic) if plan else None), evidence
                     )
                 )
+                cut_in = apply_cut_in_lanes(None, prompt)
+                if cut_in:
+                    side, kind, start = cut_in
+                    failures.extend(
+                        verify(
+                            Requirements(
+                                behavior="cut_in",
+                                side=side,
+                                traffic_type=kind,
+                                start_s=start,
+                                gap_m=requested_gaps.get(kind),
+                            ),
+                            evidence,
+                        )
+                    )
                 if braker and not any(
                     a["actor"] == braker and a["hard_braking_s"] >= 0.25
                     for a in evidence["motion"]["actors"]

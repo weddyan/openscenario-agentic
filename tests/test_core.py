@@ -166,6 +166,40 @@ class ScenarioTests(unittest.TestCase):
             self.assertIn("pedestrianCategory", hints["Pedestrian"]["required_attributes"])
             self.assertIn("entityRef", hints["RelativeDistanceCondition"]["required_attributes"])
 
+    def test_web_cut_in_repairs_same_lane_and_changes_lane_in_esmini(self):
+        from studio.agent.highway import Scene, render_scene
+        from studio.agent.placement import apply_cut_in_lanes, apply_speed_targets
+
+        web = Path(__file__).resolve().parents[1] / "studio/web/studio.js"
+        prompt = web.read_text().split("'Highway cut-in': '", 1)[1].split("',", 1)[0]
+        plan = Scene(
+            lanes=3,
+            ego_lane=2,
+            ego_kmh=100,
+            traffic=[dict(lane=2, gap_m=100, speed_kmh=100)],
+        )
+        side, kind, start = apply_cut_in_lanes(plan, prompt)
+        apply_speed_targets(plan, prompt)
+        self.assertEqual((plan.ego_lane, plan.traffic[0].lane), (2, 3))
+        scenario, road = render_scene(plan)
+        validate(scenario, road)
+        (self.root / "scenario.xosc").write_text(scenario)
+        (self.root / "road.xodr").write_text(road)
+        evidence = analyze(Esmini().run(self.root), road)
+        self.assertEqual(
+            verify(
+                Requirements(
+                    behavior="cut_in",
+                    side=side,
+                    traffic_type=kind,
+                    start_s=start,
+                    slight_slowdown=True,
+                ),
+                evidence,
+            ),
+            [],
+        )
+
     def test_bad_trace(self):
         path = self.root / "broken.osi"
         for contents in (b"x", struct.pack("<I", 10) + b"12", bytes(4)):

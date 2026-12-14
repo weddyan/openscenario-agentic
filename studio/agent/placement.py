@@ -167,3 +167,37 @@ def apply_speed_targets(plan, prompt):
                 break
         else:
             actions.append(new)
+
+
+def apply_cut_in_lanes(plan, prompt):
+    """Enforce an explicit merge from a named side into the middle lane."""
+    from studio.agent.highway import Action
+
+    merge = re.search(
+        r"\b(a|the) (car|bus|truck)\b[^.;]*?\bin (?:the )?(left|right) lane"
+        r"\s+merges? into (?:the )?middle lane(?: after (\d+(?:\.\d+)?) seconds?)?",
+        prompt.lower(),
+    )
+    if not merge or not re.search(r"\bego\b[^.;]*\bmiddle lane", prompt, re.I):
+        return None
+    _, kind, side, timing = merge.groups()
+    if plan is not None:
+        matches = [actor for actor in plan.traffic if actor.kind == kind]
+        if len(matches) != 1:
+            raise ValueError(f"Provide one identifiable {kind} for the requested cut-in")
+        if "three-lane" in prompt.lower():
+            plan.lanes = 3
+        if plan.lanes < 3:
+            raise ValueError("A middle-lane cut-in requires at least three lanes")
+        middle = (plan.lanes + 1) // 2
+        plan.ego_lane = middle
+        actor = matches[0]
+        actor.lane = middle + (1 if side == "right" else -1)
+        action = next((action for action in actor.actions if action.lane is not None), None)
+        if action is None:
+            action = Action(at_s=float(timing or 5))
+            actor.actions.append(action)
+        action.lane = middle
+        if timing is not None:
+            action.at_s = float(timing)
+    return side, kind, float(timing) if timing is not None else None

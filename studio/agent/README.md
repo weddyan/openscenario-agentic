@@ -8,7 +8,7 @@ The agent coordinates retrieval, model generation, validation, simulation, evide
 | --- | --- |
 | [`pipeline.py`](pipeline.py) | Route selection, attempts, validation, and ranking results |
 | [`prompt_context.py`](prompt_context.py) | Original brief, compact references, and explicit constraints |
-| [`mcp_client.py`](mcp_client.py) | Service protocol and stdio transport |
+| [`mcp_client.py`](mcp_client.py) | Service protocol and stdio/HTTP transports |
 | [`run_store.py`](run_store.py) | Run creation and atomic status writes |
 
 Web and CLI callers can import `generate` and `new_run` from `studio.agent`.
@@ -22,7 +22,7 @@ For each attempt, the agent:
 1. Retrieves scenario examples and a compatible road from the configured retrieval backend.
 2. Selects a typed planner or full-XML generation route.
 3. Writes `scenario.xosc` and `road.xodr` into the attempt directory.
-4. Calls the validator and simulator through their MCP stdio services.
+4. Calls the validator and simulator through MCP. Native uses stdio, and Kubernetes uses independent HTTP services.
 5. Compares measured OSI evidence with the plan and explicit requirements.
 6. If needed, feeds actionable diagnostics into another attempt, subject to the configured attempt budget.
 

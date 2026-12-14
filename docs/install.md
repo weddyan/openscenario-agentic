@@ -95,4 +95,14 @@ bash scripts/local.sh native
 
 Open [the local workspace](http://127.0.0.1:8000). The launcher bootstraps missing assets and index data and enables native replay for loopback use. To change the port, run `PORT=8081 bash scripts/local.sh native`.
 
+To shut down from another terminal, run this from the repository root:
+
+```bash
+bash scripts/local.sh native stop
+```
+
+Ctrl-C also shuts down the native services. Both methods stop the web server,
+its native esmini replay windows, and Ollama if the launcher started it.
+An existing Ollama server or configured model endpoint stays running.
+
 For a manually managed Ollama server or a remote provider, [configure the model endpoint](configuration.md#model-endpoint) before launching. The local script expects a configured endpoint and model to be available.

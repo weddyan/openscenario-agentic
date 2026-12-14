@@ -3,13 +3,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mode=${1:-native}
-case "$mode" in
-  native | k3d) ;;
+action=${2:-start}
+case "$mode:$action:$#" in
+  native:start:0 | native:start:1 | native:start:2 | native:stop:2 | k3d:start:1 | k3d:start:2 | k3d:stop:2) ;;
   *)
-    echo "Usage: $0 [native|k3d]" >&2
+    echo "Usage: $0 [native|k3d] [start|stop]" >&2
     exit 2
     ;;
 esac
+if [[ "$mode" == k3d && "$action" == stop ]]; then
+  exec bash deploy/k3d_down.sh
+fi
+if [[ "$mode" == native && ( "$action" == stop || "${STUDIO_MANAGED_NATIVE:-}" != 1 ) ]] ||
+  [[ "$mode" == k3d && "${STUDIO_MANAGED_K3D:-}" != 1 ]]; then
+  exec "${PYTHON:-python3}" scripts/local-services.py "$mode" "$action"
+fi
 export PATH="$PWD/.runtime/bin:$PATH"
 mkdir -p .runtime
 # A configured endpoint bypasses local Ollama startup and model pulls.

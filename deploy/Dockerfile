@@ -25,6 +25,7 @@ ENV STUDIO_RUNTIME=/app/.runtime \
 COPY .runtime/esmini-src/resources/schema .runtime/esmini-src/resources/schema
 
 FROM base AS validator
+USER 10001:10001
 ENTRYPOINT ["scenario-studio", "mcp", "validator"]
 
 FROM base AS retrieval
@@ -34,7 +35,7 @@ RUN STUDIO_DATA=/seed scenario-studio index /corpus/alks --source alks \
     && STUDIO_DATA=/seed scenario-studio index /corpus/ncap --source ncap
 ENTRYPOINT ["scenario-studio"]
 
-FROM linux-runtime AS simulator
+FROM linux-runtime AS simulation-runtime
 COPY --from=base /usr/local /usr/local
 COPY --from=base /app /app
 WORKDIR /app
@@ -46,9 +47,11 @@ COPY .runtime/linux/esmini-demo/3rd_party_terms_and_licenses /opt/esmini/license
 COPY .runtime/esmini-src/scripts/osi3 .runtime/esmini-src/scripts/osi3
 COPY deploy/esmini.sh /opt/esmini/run
 ENV ESMINI_BIN=/opt/esmini/run
+FROM simulation-runtime AS simulator
+USER 10001:10001
 ENTRYPOINT ["scenario-studio", "mcp", "simulator"]
 
-FROM simulator AS web
+FROM simulation-runtime AS web
 # Follow Bookworm's current security updates instead of pinning apt package versions.
 # hadolint ignore=DL3008
 RUN apt-get update \

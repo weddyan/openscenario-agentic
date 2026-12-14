@@ -2,16 +2,20 @@
 
 import tempfile
 import unittest
+from contextlib import asynccontextmanager
 from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
+from mcp.client.streamable_http import streamablehttp_client
 from starlette.websockets import WebSocketDisconnect
 
 from studio.agent import new_run, tool
 from studio.agent.highway import Highway, render
 from studio.launcher import launch
+from studio.mcp_server import create_server
 from studio.web.app import app
 
 
@@ -51,6 +55,70 @@ class InterfaceTests(unittest.TestCase):
             self.assertTrue(result["evidence"]["motion"]["free_drive"])
             self.assertEqual(result["evidence"]["road_sections"][0]["right"], 1)
             self.assertTrue((directory / "replay.dat").is_file())
+
+    def test_split_mcp_services_return_recordings(self):
+        """Use HTTP MCP contracts without sharing the Studio run directory."""
+        from studio.agent.mcp_client import configured_services
+
+        services_by_url = {
+            "http://127.0.0.1:8001/mcp": ("validator", 8001),
+            "http://127.0.0.1:8002/mcp": ("simulator", 8002),
+        }
+
+        @asynccontextmanager
+        async def connect(url, **kwargs):
+            role, port = services_by_url[url]
+            server = create_server(
+                role, transport="streamable-http", port=port
+            ).streamable_http_app()
+
+            def client_factory(**client_args):
+                return AsyncClient(
+                    transport=ASGITransport(app=server), **client_args
+                )
+
+            async with (
+                server.router.lifespan_context(server),
+                streamablehttp_client(
+                    url, httpx_client_factory=client_factory, **kwargs
+                ) as client,
+            ):
+                yield client
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("studio.agent.mcp_client.streamablehttp_client", connect),
+            patch.dict(
+                "os.environ",
+                {
+                    "STUDIO_VALIDATOR_MCP_URL": "http://127.0.0.1:8001/mcp",
+                    "STUDIO_SIMULATOR_MCP_URL": "http://127.0.0.1:8002/mcp",
+                },
+            ),
+            patch("studio.simulation.service.DATA", Path(tmp) / "missing"),
+        ):
+            run = Path(tmp) / uuid4().hex
+            directory = run / "1"
+            directory.mkdir(parents=True)
+            xosc, xodr = render(
+                Highway(
+                    behavior="free_drive", lanes_per_direction=1, ego_kmh=50
+                )
+            )
+            (directory / "scenario.xosc").write_text(xosc, encoding="utf-8")
+            (directory / "road.xodr").write_text(xodr, encoding="utf-8")
+            services = configured_services(run)
+            self.assertEqual(
+                services.validate(xosc=xosc, xodr=xodr)["OpenSCENARIO"], "1.2"
+            )
+            with self.assertRaisesRegex(ValueError, "Start Tag broken"):
+                services.validate(xosc="<broken", xodr=xodr)
+            result = services.run_trace(
+                run_id=run.name, attempt=1, prompt="Ego drives alone at 50 km/h"
+            )
+            self.assertTrue(result["evidence"]["motion"]["free_drive"])
+            self.assertGreater((directory / "trace.osi").stat().st_size, 0)
+            self.assertGreater((directory / "replay.dat").stat().st_size, 0)
 
     def test_download_gate(self):
         """Reject downloads until a generated artifact is available."""

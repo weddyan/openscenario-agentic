@@ -19,7 +19,7 @@ from studio.agent.junction import (
     check_junction,
     render_junction,
 )
-from studio.agent.mcp_client import ScenarioServices, StdioScenarioServices
+from studio.agent.mcp_client import ScenarioServices, configured_services
 from studio.agent.model import Grade, XmlPair, ask
 from studio.agent.options import Options, configure
 from studio.agent.placement import (
@@ -50,8 +50,6 @@ def specificity_target(prompt):
 
 def generate(run: Path, *, services: ScenarioServices | None = None):
     """Generate, validate, simulate, and assess a scenario run."""
-    if services is None:
-        services = StdioScenarioServices()
     state = json.loads((run / "status.json").read_text())
     prompt = state["prompt"]
     options = Options.model_validate(state.get("options", {}))
@@ -83,6 +81,8 @@ def generate(run: Path, *, services: ScenarioServices | None = None):
         return ask(instruction, payload, output, on_messages=record)
 
     try:
+        if services is None:
+            services = configured_services(run)
         event("retrieve", "Finding relevant road and traffic examples")
         refs = search(prompt, limit=1)
         state["references"] = [

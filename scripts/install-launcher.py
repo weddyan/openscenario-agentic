@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import os
 import platform
 import plistlib
 import shlex
@@ -31,14 +32,21 @@ def install(origin, binary):
     config = Path.home() / ".config/scenario-studio"
     config.mkdir(parents=True, exist_ok=True)
     (config / "launcher.json").write_text(json.dumps({"origin": origin}))
-    # Desktop handlers may start without the shell environment used at install time.
+    # Desktop handlers may start without the install-time shell environment.
     wrapper = config / "launch"
+    runtime = Path(
+        os.getenv(
+            "STUDIO_RUNTIME", Path(__file__).resolve().parents[1] / ".runtime"
+        )
+    ).resolve()
+    studio = Path(sys.executable).parent / "scenario-studio"
+    log = config / "launcher.log"
     wrapper.write_text(
-        "#!/bin/sh\nexport ESMINI_BIN="
-        + shlex.quote(str(binary.resolve()))
-        + "\nexec "
-        + shlex.quote(str(Path(sys.executable).parent / "scenario-studio"))
-        + ' launch "$1"\n'
+        "#!/bin/sh\n"
+        f"exec >>{shlex.quote(str(log))} 2>&1\n"
+        f"export ESMINI_BIN={shlex.quote(str(binary.resolve()))}\n"
+        f"export STUDIO_RUNTIME={shlex.quote(str(runtime))}\n"
+        f'exec {shlex.quote(str(studio))} launch "$1"\n'
     )
     wrapper.chmod(0o700)
     if platform.system() == "Darwin":

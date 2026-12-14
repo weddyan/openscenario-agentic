@@ -1,6 +1,14 @@
 # Deployment
 
-The deployment uses a multi-stage [Dockerfile](Dockerfile) and the [Kubernetes manifest](kubernetes.yaml). The `web` image contains the API, SQLite seed index, validator and esmini simulator/replayer. Kubernetes stores the mutable index and run artifacts under `/data`.
+The [Dockerfile](Dockerfile) builds the Studio web app and both MCP services. The same [Kubernetes manifest](kubernetes.yaml) runs on k3d and managed clusters.
+
+| Deployment | Responsibility | Storage |
+| --- | --- | --- |
+| `scenario-studio` | Serves the UI and API, retrieves examples, calls the model and both MCP services, and publishes run results. | PVC at `/data` for the index, run state, XML, and recordings. |
+| `scenario-studio-validator` | Validates XML pairs sent over MCP Streamable HTTP. | Bundled local schemas. |
+| `scenario-studio-simulator` | Runs esmini, analyzes the OSI trace, and returns evidence and recordings over MCP Streamable HTTP. | Temporary per-call directory. |
+
+Studio calls the two MCP `ClusterIP` Services over Kubernetes service DNS in the same namespace. The MCP Pods have no shared run volume. Their ingress policy allows Studio Pods in the same namespace when the cluster networking plugin enforces NetworkPolicy. Publish only the Studio web Service. Native users can continue with [the local launcher](../docs/install.md#start-the-native-web-workspace), which uses MCP over stdio.
 
 ## Local k3d on macOS
 
@@ -9,7 +17,7 @@ The deployment uses a multi-stage [Dockerfile](Dockerfile) and the [Kubernetes m
 Install [Homebrew](https://brew.sh/) if needed. Follow the installer's instructions to add `brew` to your shell before continuing.
 
 ```bash
-brew install git curl unzip k3d kubectl ollama
+brew install git curl unzip k3d kubectl ollama python
 brew install --cask docker
 open -a Docker
 ```
@@ -22,21 +30,16 @@ k3d version
 kubectl version --client
 ```
 
-### 2. Clone and deploy
+### 2. Deploy
 
-Skip the clone if you already have the repository. Run the deployment command from its root.
-
-```bash
-git clone https://github.com/weddyan/openscenario-agentic.git
-cd openscenario-agentic
-```
+Run from the repository root.
 
 ```bash
 unset STUDIO_MODEL_URL STUDIO_API_KEY
 STUDIO_MODEL=qwen2.5-coder:3b PORT=8080 bash scripts/local.sh k3d
 ```
 
-The launcher starts Ollama if needed, pulls the model, builds the Linux image, and deploys to the `scenario-studio` k3d cluster. The pod reaches host Ollama at `http://host.docker.internal:11434/v1`. Leave this terminal open for port forwarding, then follow [Verify the local deployment](#verify-the-local-deployment).
+The launcher starts Ollama if needed, pulls the model, builds and imports the three Linux images, and deploys to the `scenario-studio` k3d cluster. The Studio Pod reaches host Ollama at `http://host.docker.internal:11434/v1`. Leave this terminal open for port forwarding, then follow [Verify the local deployment](#verify-the-local-deployment).
 
 ## Local k3d on Linux
 
@@ -46,7 +49,7 @@ The commands below target Ubuntu 24.04 with Docker Engine.
 
 ```bash
 sudo apt-get update
-sudo apt-get install -y git curl unzip perl docker.io snapd
+sudo apt-get install -y git curl unzip perl docker.io snapd python3
 sudo systemctl enable --now docker
 sudo usermod -aG docker "$USER"
 ```
@@ -62,14 +65,9 @@ k3d version
 kubectl version --client
 ```
 
-### 2. Clone the repository and create the cluster
+### 2. Create the cluster
 
-Skip the clone if you already have the repository. For a fresh deployment, create the cluster first so you can bind Ollama to its Docker bridge gateway.
-
-```bash
-git clone https://github.com/weddyan/openscenario-agentic.git
-cd openscenario-agentic
-```
+Run from the repository root. Create the cluster first so you can bind Ollama to its Docker bridge gateway.
 
 ```bash
 k3d cluster create scenario-studio \
@@ -102,14 +100,14 @@ curl -fsS "http://$gateway:11435/api/tags"
 ```bash
 unset STUDIO_API_KEY
 STUDIO_MODEL_URL="http://$gateway:11435/v1" \
-  STUDIO_MODEL=qwen2.5-coder:3b PORT=8080 bash deploy/k3d.sh
+  STUDIO_MODEL=qwen2.5-coder:3b PORT=8080 bash scripts/local.sh k3d
 ```
 
 Leave this terminal open for port forwarding. The container runs the Linux x86-64 esmini runtime through QEMU on ARM64. Native desktop replay requires macOS Apple Silicon or Linux x86-64.
 
 ## Verify the local deployment
 
-From the repository root in another terminal, check the pod, persistent storage, HTTP service, and model connectivity from inside the pod.
+From the repository root in another terminal, check that all three Pods report `1/1` ready. Check persistent storage, the HTTP service, and model connectivity from the Studio Pod.
 
 ```bash
 kubectl --kubeconfig .runtime/kubeconfig get pods,svc,pvc
@@ -125,7 +123,7 @@ with urlopen(url, timeout=10) as response:
 '
 ```
 
-A ready pod and an HTTP response verify startup. For a full smoke test, open [Scenario Studio](http://127.0.0.1:8080), copy the prompt printed by the command below into the editor, and generate a scenario. Check that the run reaches a result and that both XML files can be previewed and downloaded.
+For a full smoke test, open [Scenario Studio](http://127.0.0.1:8080), paste the prompt printed below into the editor, and generate a scenario. A successful simulation and downloadable OSI and DAT files verify the simulator-to-Studio artifact handoff. The UI also previews both XML files.
 
 ```bash
 cat examples/cut-in.txt
@@ -133,7 +131,7 @@ cat examples/cut-in.txt
 
 ### Ports, restarts, and remote models
 
-The deployment script writes its kubeconfig to `.runtime/kubeconfig`. Ctrl-C stops port forwarding. To reconnect, run:
+The deployment script writes its kubeconfig to `.runtime/kubeconfig`. Ctrl-C stops port forwarding and shuts down Ollama if the launcher started it. The cluster stays running. To reconnect to it, run:
 
 ```bash
 kubectl --kubeconfig .runtime/kubeconfig \
@@ -143,6 +141,22 @@ kubectl --kubeconfig .runtime/kubeconfig \
 If port 8080 is occupied, use a free port such as 8081. Set `PORT=8081` on the deployment command, or change the reconnect mapping to `8081:8000`. Use the same port for the browser and desktop launcher.
 
 For an existing OpenAI-compatible endpoint, set `STUDIO_MODEL_URL` to its API base URL and `STUDIO_MODEL` to the model ID, then run `bash deploy/k3d.sh`. The endpoint must be reachable from the pod. For an endpoint that requires a key, create the optional `scenario-model-key` Secret using the [managed deployment example](#deploy-to-a-managed-kubernetes-cluster) and target the local cluster's kubeconfig and deployment namespace.
+
+## Stop the local deployment
+
+From the repository root, run either command:
+
+```bash
+bash deploy/k3d_down.sh
+```
+
+```bash
+bash scripts/local.sh k3d stop
+```
+
+The shutdown script stops the local `scenario-studio` cluster, disconnects its port forwards, and closes Ollama if the k3d launcher started it. The cluster, PVC, downloaded assets, and images remain available for the next start. Other clusters and Docker Desktop stay running.
+
+If you started Ollama in a separate terminal as in the Linux guide, press Ctrl-C there to stop it. Run the same deployment command you used initially to start the cluster again.
 
 ## Build and run individual image targets
 
@@ -154,12 +168,12 @@ bash scripts/assets.sh Linux
 
 The Dockerfile exposes these targets:
 
-| Target      | Contents and entry point                                                                                                                        |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `validator` | Python app, XML schemas, and `scenario-studio mcp validator`.                                                                                   |
-| `simulator` | Validator plus esmini and OSI bindings; starts `scenario-studio mcp simulator`. Mount run data at `/data` when the service needs existing runs. |
-| `retrieval` | Python app and indexed corpus; starts the `scenario-studio` CLI.                                                                                |
-| `web`       | Full web app, seed index, simulator, and replay utilities.                                                                      |
+| Target | Contents and default entry point |
+| --- | --- |
+| `validator` | Python app and XML schemas. Starts `scenario-studio mcp validator` over stdio. |
+| `simulator` | Python app, XML schemas, esmini, and OSI bindings. Starts `scenario-studio mcp simulator` over stdio. |
+| `retrieval` | Python app and indexed corpus. Starts the `scenario-studio` CLI. |
+| `web` | Web app, seed index, and esmini/replay utilities. Starts the Studio web server. |
 
 Build and start the validator MCP service, for example:
 
@@ -169,15 +183,15 @@ docker build -f deploy/Dockerfile --target validator \
 docker run --rm -i scenario-studio-validator:local
 ```
 
-The image entry point runs the validator over stdio. The `simulator` target also uses stdio for MCP and reads run files from `/data`; mount a directory containing `runs/<run-id>/<attempt>/` when running it independently. The `web` target is the usual choice for a complete application.
+For the simulator image in stdio mode, mount `/data` with the persisted run files. The Kubernetes manifest selects Streamable HTTP mode for both MCP images. In that mode the simulator receives XML and returns evidence and recordings without a run-volume mount. See [MCP tool contracts](../docs/contributing-mcp.md#tool-contracts).
 
 ## Deploy to a managed Kubernetes cluster
 
-The manifest creates a single-replica `Deployment`, a `ClusterIP` service, and a 2 GiB `ReadWriteOnce` PVC. It assumes that the cluster has a default storage class. If it does not, edit the PVC in `kubernetes.yaml` to select an available class and suitable capacity.
+The manifest creates three single-replica Deployments and internal Services. Only Studio mounts the 2 GiB `ReadWriteOnce` PVC. It assumes that the cluster has a default storage class. If it does not, edit the PVC in `kubernetes.yaml` to select an available class and suitable capacity.
 
-1. Build the image after preparing Linux assets.
-2. Push it to a registry the cluster can access.
-3. Edit the image in `kubernetes.yaml` to use the pushed tag or digest.
+1. Build the three images after preparing Linux assets.
+2. Push them to a registry the cluster can access.
+3. Update all three `image:` references in `kubernetes.yaml` with the pushed tags or digests.
 4. Create the model ConfigMap and, if required, the model API-key Secret in the same namespace.
 5. Apply the manifest and verify the rollout.
 6. Configure an authenticated HTTPS Ingress or an equivalent protected gateway before making the service available to other users.
@@ -186,12 +200,19 @@ Example build and push:
 
 ```bash
 bash scripts/assets.sh Linux
-docker build --target web -f deploy/Dockerfile \
-  -t registry.example.com/scenario-studio:0.1.0 .
-docker push registry.example.com/scenario-studio:0.1.0
+registry=registry.example.com
+for target in web validator simulator; do
+  image=scenario-studio
+  if [[ "$target" != web ]]; then
+    image="$image-$target"
+  fi
+  docker build --target "$target" -f deploy/Dockerfile \
+    -t "$registry/$image:0.1.0" .
+  docker push "$registry/$image:0.1.0"
+done
 ```
 
-After updating `image:` in `kubernetes.yaml`, create the model configuration. The model endpoint must be routable from the pod; a developer's loopback address is not reachable from a remote cluster.
+Replace the example registry and build for your cluster nodes’ architecture. After updating the images in `kubernetes.yaml`, create the model configuration. The model endpoint must be routable from the pod; a developer's loopback address is not reachable from a remote cluster.
 
 ```bash
 kubectl create namespace scenario-studio
@@ -213,8 +234,10 @@ Apply and check the deployment in the same namespace:
 
 ```bash
 kubectl -n scenario-studio apply -f deploy/kubernetes.yaml
-kubectl -n scenario-studio rollout status deployment/scenario-studio
-kubectl -n scenario-studio get service,pvc
+for deployment in scenario-studio-validator scenario-studio-simulator scenario-studio; do
+  kubectl -n scenario-studio rollout status "deployment/$deployment"
+done
+kubectl -n scenario-studio get pods,svc,pvc
 ```
 
 The image uses the `scenario-model` ConfigMap for model settings and the optional `scenario-model-key` Secret for the API key. The PVC mounted at `/data` retains generated runs and the writable SQLite index. The app seeds the stock index on first start and refreshes the bundled stock sources while retaining custom sources.
@@ -245,4 +268,12 @@ Run this on an x86-64 desktop with `xdg-mime` available. On Ubuntu, install it w
   --esmini "$PWD/.runtime/linux/esmini-demo/bin/esmini"
 ```
 
-Use the same origin in the browser and launcher configuration. For a hosted deployment, use its HTTPS origin. The launcher supports trusted networks and direct HTTPS downloads. Interactive SSO is outside the launcher scope.
+Use the same scheme, host, and port in the browser and launcher configuration.
+Rerun the installer if the port changes. If a click opens no window, check the
+launcher log after trying again:
+
+```bash
+tail -n 40 ~/.config/scenario-studio/launcher.log
+```
+
+For a hosted deployment, use its HTTPS origin. The launcher supports trusted networks and direct HTTPS downloads. Interactive SSO is outside the launcher scope.

@@ -38,9 +38,13 @@ def main():
     web = cmds.add_parser("web")
     web.add_argument("--host", default="127.0.0.1")
     web.add_argument("--port", type=int, default=8000)
-    cmds.add_parser("mcp").add_argument(
-        "service", choices=["validator", "simulator"]
+    mcp = cmds.add_parser("mcp")
+    mcp.add_argument("service", choices=["validator", "simulator"])
+    mcp.add_argument(
+        "--transport", choices=["stdio", "streamable-http"], default="stdio"
     )
+    mcp.add_argument("--host", default="127.0.0.1")
+    mcp.add_argument("--port", type=int, default=8001)
     cmds.add_parser("launch").add_argument("uri")
     args = parser.parse_args()
     if args.cmd == "web":
@@ -51,7 +55,12 @@ def main():
     if args.cmd == "mcp":
         from studio.mcp_server import serve
 
-        return serve(args.service)
+        return serve(
+            args.service,
+            transport=args.transport,
+            host=args.host,
+            port=args.port,
+        )
     if args.cmd == "launch":
         from studio.launcher import launch
 

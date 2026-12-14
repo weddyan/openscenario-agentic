@@ -100,6 +100,12 @@ def result(run_id):
             if files
             else "No files were generated. Check the model connection and try again."
         )
+    if state.get("model_unavailable"):
+        summary = (
+            "The simulation finished. The model was unavailable for confidence scoring."
+            if replayable
+            else "The model timed out or rejected the request. This run ended and released the worker."
+        )
     if interrupted:
         summary = "The worker restarted during this run. Review any saved files or generate again."
     measured = state.get("evidence") or {}

@@ -6,7 +6,7 @@ import os
 import httpx
 from pydantic import BaseModel, Field
 
-from studio.settings import BASE_URL, MODEL
+from studio.settings import BASE_URL, MODEL, MODEL_TIMEOUT
 
 
 class XmlPair(BaseModel, extra="forbid"):
@@ -36,7 +36,7 @@ def ask(instruction, payload, output, *, on_messages=None):
     response = httpx.post(
         BASE_URL + "/chat/completions",
         headers=headers,
-        timeout=180,
+        timeout=httpx.Timeout(MODEL_TIMEOUT, connect=min(10, MODEL_TIMEOUT)),
         json={
             "model": MODEL,
             "messages": messages,

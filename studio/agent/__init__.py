@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 
+import httpx
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
@@ -357,6 +358,15 @@ def generate(run: Path):
                 context["repair"] = str(exc)[:3000]
                 assessment_failed = state["stage"] == "assess"
                 event("repair", context["repair"])
+                if isinstance(exc, httpx.TransportError) or (
+                    isinstance(exc, httpx.HTTPStatusError)
+                    and (
+                        exc.response.status_code >= 500
+                        or exc.response.status_code in {401, 403, 429}
+                    )
+                ):
+                    state["model_unavailable"] = True
+                    break
                 if assessment_failed or composed_example:
                     break
         if best:

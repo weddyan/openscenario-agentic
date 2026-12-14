@@ -195,7 +195,7 @@ async function follow(id,restore) {
     }
     if (['complete','failed'].includes(run.stage)) {present(run); return;}
     progress(run.stage);
-    badge(run.stage==='repair'?'Refining':run.stage==='queued'?'Queued':'Working','busy');
+    badge(run.stage==='repair'?'Refining':run.stage==='queued'?'Waiting for worker':'Working','busy');
     await new Promise(resolve=>setTimeout(resolve,900));
   }
 }

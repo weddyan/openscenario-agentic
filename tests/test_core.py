@@ -270,6 +270,20 @@ class ScenarioTests(unittest.TestCase):
             )
             self.assertTrue(state["replayable"])
 
+    def test_model_timeout_ends_run_without_consuming_repair_budget(self):
+        from httpx import ReadTimeout
+
+        with (
+            patch("studio.agent.DATA", self.root),
+            patch("studio.agent.ATTEMPTS", 3),
+            patch("studio.agent.search", return_value=[]),
+            patch("studio.agent.ask", side_effect=ReadTimeout("timed out")) as ask,
+        ):
+            state = generate(new_run("A junction with a pedestrian"))
+        self.assertEqual((state["stage"], state["attempt"]), ("failed", 1))
+        self.assertTrue(state["model_unavailable"])
+        ask.assert_called_once()
+
     def test_invalid_xml_is_a_draft(self):
         pair = XmlPair(xosc="<broken", xodr=self.road)
         with (

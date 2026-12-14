@@ -16,5 +16,6 @@ ESMINI = Path(
 ).resolve()
 MODEL = os.getenv("STUDIO_MODEL", "qwen2.5-coder:3b")
 BASE_URL = os.getenv("STUDIO_MODEL_URL", "http://127.0.0.1:11434/v1").rstrip("/")
+MODEL_TIMEOUT = float(os.getenv("STUDIO_MODEL_TIMEOUT", "60"))
 SIM_TIMEOUT = int(os.getenv("STUDIO_SIM_TIMEOUT", "45"))
 ATTEMPTS = int(os.getenv("STUDIO_ATTEMPTS", "3"))

@@ -43,7 +43,7 @@ For other layouts, actors and event types, the model can author both XML documen
 
 The service adjusts its repair target to the specificity of the brief. The browser reports confidence and review guidance. A weak score or unavailable assessment still permits replay of a successful run. If every attempt fails, inspect any draft XML and the failing stage. Treat drafts as unvalidated.
 
-The default simulator wall-clock timeout is 45 seconds. The model HTTP timeout is 180 seconds and the default repair budget is three attempts. Inspect the measured evidence when reviewing a model judgment. Complex junctions, simultaneous maneuvers and protocol-specific certification require additional checks.
+The default simulator wall-clock timeout is 45 seconds. The model HTTP timeout defaults to 60 seconds and can be set with `STUDIO_MODEL_TIMEOUT` and the default repair budget is three attempts. Inspect the measured evidence when reviewing a model judgment. Complex junctions, simultaneous maneuvers and protocol-specific certification require additional checks.
 
 ## Local and cloud models
 

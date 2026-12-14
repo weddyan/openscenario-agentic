@@ -4,9 +4,14 @@ import os
 import subprocess
 from importlib.metadata import entry_points
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
 from typing import Protocol
 
+from lxml.etree import tostring
+
 from studio.settings import ESMINI, SIM_TIMEOUT
+from studio.validation import parse, validate
 
 
 class Simulator(Protocol):
@@ -60,13 +65,54 @@ class Esmini:
             raise ValueError(f"esmini exit {result.returncode}: {log[-3000:]}")
         return trace
 
+    def open_scenario(self, directory, *, wait=False):
+        """Record the current XML pair and display it at real-time speed."""
+        xosc = (directory / "scenario.xosc").read_text()
+        xodr = (directory / "road.xodr").read_text()
+        validate(xosc, xodr)
+        scenario = parse(xosc)
+        assets = {"bus": "bus_blue.osgb", "truck": "truck_yellow.osgb"}
+        models = ESMINI.parent.parent / "resources/models"
+        for vehicle in scenario.xpath("Entities/ScenarioObject/Vehicle"):
+            asset = assets.get(vehicle.get("vehicleCategory"))
+            if asset and (models / asset).is_file():
+                vehicle.set("model3d", asset)
+
+        playback = TemporaryDirectory(prefix="scenario-view-")
+        target = Path(playback.name)
+        try:
+            (target / "scenario.xosc").write_bytes(tostring(scenario))
+            (target / "road.xodr").write_text(xodr)
+            self.run(target)
+            process = self._start_replay(target)
+        except BaseException:
+            playback.cleanup()
+            raise
+
+        def cleanup():
+            try:
+                process.wait()
+            finally:
+                playback.cleanup()
+
+        if wait:
+            cleanup()
+        else:
+            Thread(target=cleanup, daemon=True).start()
+
     def replay(self, directory):
         """Start the native esmini replay process."""
-        subprocess.Popen(
+        self._start_replay(directory)
+
+    def _start_replay(self, directory):
+        return subprocess.Popen(
             [
                 str(ESMINI.with_name("replayer")),
                 "--file",
                 "replay.dat",
+                "--repeat",
+                "--time_scale",
+                "1.0",
                 "--path",
                 ".",
             ],

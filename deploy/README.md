@@ -4,7 +4,7 @@ The deployment uses a multi-stage [Dockerfile](Dockerfile) and the [Kubernetes m
 
 ## Local k3d cluster
 
-Install Docker, `k3d`, and `kubectl`. From the repository root, run:
+Install Docker, `k3d`, and `kubectl` using the [platform instructions](../docs/install.md). Run from the repository root.
 
 ```bash
 bash scripts/local.sh k3d
@@ -102,9 +102,9 @@ The service has no built-in authentication. Run it behind authenticated HTTPS ac
 
 ## Interactive replay and desktop launcher
 
-The `web` image includes the pinned esmini replayer, Xvfb, x11vnc, and noVNC. The Simulation tab streams the replay through a same-origin WebSocket. An Ingress or reverse proxy must support WebSocket upgrades and allow the application's 15-minute replay connection. Each web worker supports one active interactive replay; stopping playback or leaving the page releases it.
+The `web` image includes the pinned esmini replayer, Xvfb, x11vnc, and noVNC. The replay streaming API uses a same-origin WebSocket. The browser workspace previews XML and runs generated scenarios through the desktop launcher. An Ingress or reverse proxy must support WebSocket upgrades and allow the application's 15-minute replay connection. Each web worker supports one active interactive replay; stopping playback or leaving the page releases it.
 
-For downloaded recordings, the optional desktop launcher opens the native esmini viewer. Install it on the user's desktop and configure its artifact origin:
+The optional desktop launcher downloads the selected generated XML pair, records it locally, and loops the recording at real-time speed. Install it on the user's desktop and configure its artifact origin:
 
 ```bash
 .venv/bin/python scripts/install-launcher.py \

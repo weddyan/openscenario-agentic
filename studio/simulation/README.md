@@ -13,6 +13,9 @@ scenario-studio mcp simulator
 
 The `run_trace` MCP tool reads an attempt from `STUDIO_DATA/runs/<run-id>/<attempt>/`, validates its XML, runs the configured simulator, and returns observations. The default esmini adapter uses a fixed 0.05-second step, a 45-second wall-clock timeout, native DAT replay, and OSI 3.5 GroundTruth. Override the simulator timeout with `STUDIO_SIM_TIMEOUT`.
 
+The [simulation service](service.py) implements `run_trace` independently
+of FastMCP registration. See [MCP tool contracts](../../docs/contributing-mcp.md#tool-contracts).
+
 ## Add a simulator adapter
 
 Register a factory under `scenario_studio.simulators` and select it with `STUDIO_SIMULATOR`. The adapter implements `run(directory, timeout)`, which returns the produced OSI trace path, and `replay(directory)` for its viewer:
@@ -48,4 +51,4 @@ The built-in motion analysis retains actor summaries across frames, projects pos
 
 These checks are tuned for short, mostly straight scenes. Bends, intersections, non-vehicle actors, and protocol-specific certification need additional scenario-specific measurements and tests.
 
-For environment settings, setup, and acceptance testing, see the [top-level guide](../../README.md).
+See [Configuration](../../docs/configuration.md) for simulation settings and [Contributing](../../docs/contributing.md) for acceptance testing.

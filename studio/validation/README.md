@@ -9,6 +9,10 @@ scenario-studio mcp validator
 
 The MCP `validate` tool accepts the two XML documents as strings and returns the validated versions. Parser errors, schema errors, and profile diagnostics are surfaced to the caller.
 
+The [validator module](validator.py) holds XML parsing, schema loading, and
+profile checks. The `studio.validation` package exports those helpers.
+See [MCP tool contracts](../../docs/contributing-mcp.md#tool-contracts).
+
 ## Supported profile
 
 The standalone profile accepts OpenSCENARIO XML 1.2 or 1.3 and OpenDRIVE 1.7. The XSD files are loaded locally from `$STUDIO_RUNTIME/esmini-src/resources/schema`; validation does not fetch a schema from the network.

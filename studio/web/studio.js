@@ -41,30 +41,19 @@ function progress(stage,failed=false) {
     item.className=i<pos?'done':i===pos?(failed?'failed':'active'):'';
   });
 }
-function tab(xml) {
-  el('visual').hidden=xml;
-  el('source').hidden=!xml;
-  el('simulation').setAttribute('aria-pressed',String(!xml));
-  el('xml').setAttribute('aria-pressed',String(xml));
-}
-el('simulation').onclick=()=>tab(false);
-el('xml').onclick=()=>{
-  if (replayClient) {
-    closeStream('Replay stopped.');
-    el('replay').disabled = !active?.embedded_replay;
-  }
-  tab(true);
-};
 function filePath(name) {return '/api/runs/'+active.id+'/files/'+name;}
 async function preview(name) {
   const token=++previewToken;
   el('scenario').setAttribute('aria-pressed',String(name==='scenario.xosc'));
   el('road').setAttribute('aria-pressed',String(name==='road.xodr'));
+  el('copy-xml').disabled = true;
+  el('copy-xml').textContent = 'Copy XML';
   el('code').textContent='Loading…';
   try {
     const content=await (await request(filePath(name))).text();
     if (token===previewToken) {
       el('code').textContent=content;
+      el('copy-xml').disabled = !content;
       el('code').parentElement.scrollTo(0,0);
     }
   } catch(error) {
@@ -91,62 +80,8 @@ function downloads() {
   el('scenario').disabled=!active?.files.includes('scenario.xosc');
   el('road').disabled=!active?.files.includes('road.xodr');
 }
-let replayClient;
-let replayRequest = 0;
-function closeStream(message) {
-  replayRequest++;
-  replayClient?.disconnect();
-  replayClient = null;
-  el('stream').replaceChildren();
-  el('stream').hidden = el('replay-help').hidden = true;
-  el('empty').hidden = false;
-  el('empty').lastElementChild.textContent = message;
-  el('replay').textContent = 'Play 3D replay';
-}
-async function playStream() {
-  if (replayClient) {
-    closeStream('Replay stopped.');
-    return;
-  }
-  const token = ++replayRequest;
-  el('replay').disabled = true;
-  el('empty').lastElementChild.textContent = 'Connecting to esmini…';
-  try {
-    const {default: RFB} = await import('/novnc/core/rfb.js');
-    if (token !== replayRequest) return;
-    const url = new URL('/api/runs/' + active.id + '/stream', location.href);
-    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const client = new RFB(el('stream'), url.href);
-    replayClient = client;
-    client.scaleViewport = true;
-    client.addEventListener('connect', () => {
-      if (token !== replayRequest) return;
-      el('empty').hidden = true;
-      el('stream').hidden = el('replay-help').hidden = false;
-      el('replay').textContent = 'Stop replay';
-      el('replay').disabled = false;
-      client.focus();
-    });
-    client.addEventListener('disconnect', event => {
-      if (token !== replayRequest) return;
-      replayClient = null;
-      closeStream(event.detail.clean ? 'Replay ended.' : 'Replay connection unavailable. Try again or open esmini on your desktop.');
-      el('replay').disabled = false;
-    });
-  } catch {
-    if (token !== replayRequest) return;
-    closeStream('Replay could not start.');
-    el('replay').disabled = false;
-  }
-}
 function present(run) {
   active=run;
-  el('refinement').hidden = !Object.keys(files).every(name => run.files.includes(name));
-  el('revision-history').hidden = !run.revision;
-  if (run.revision) {
-    el('revision-request').textContent = 'Requested change: ' + run.revision.instruction;
-    el('revision-parent').href = '/#' + run.revision.parent_id;
-  }
   el('model-details').hidden = false;
   const ready=run.replayable;
   const matched=ready && run.outcome==='matched';
@@ -160,16 +95,13 @@ function present(run) {
       ? `Confidence ${run.score}/100 · ${run.confidence}`
       : 'Confidence unavailable';
   }
-  el('replay').disabled = !run.embedded_replay;
-  el('replay').hidden = !run.embedded_replay;
   el('desktop-replay').hidden = !ready;
   el('trace').hidden=!run.files.includes('trace.osi');
   el('trace').href=filePath('trace.osi');
   downloads();
-  closeStream(run.embedded_replay ? 'Play the recorded scene in esmini.' :
-    ready ? 'Open the recording in the esmini desktop player.' : 'No simulation recording is available.');
   const name=Object.keys(files).find(key=>run.files.includes(key));
-  if (name) {preview(name); if (!ready) tab(true);}
+  if (name) preview(name);
+  else el('code').textContent = 'No XML files available for this run.';
 }
 async function follow(id,restore) {
   let errors=0;
@@ -188,7 +120,6 @@ async function follow(id,restore) {
       el('prompt').value=run.prompt;
       el('version').value=run.options.version||'1.2';
       el('weather').value=run.options.weather||'auto';
-      el('xml-mode').checked=run.options.mode==='xml';
       el('version').onchange();
       selectExample();
       restore=false;
@@ -201,20 +132,17 @@ async function follow(id,restore) {
 }
 async function work(start) {
   active=null;
-  el('refinement').hidden = el('model-details').hidden = true;
+  el('model-details').hidden = true;
   el('model-details').open = false;
   el('model-messages').replaceChildren();
   previewToken++;
+  el('copy-xml').disabled = true;
+  el('copy-xml').textContent = 'Copy XML';
   downloads();
-  tab(false);
   progress('queued');
   badge('Working','busy');
-  closeStream('Preparing the recording…');
   el('trace').hidden = el('desktop-replay').hidden = true;
-  el('empty').hidden=false;
-  el('empty').lastElementChild.textContent='Preparing the recording…';
   el('code').textContent='Waiting for the XML files…';
-  el('replay').disabled=true;
   el('feedback').textContent='';
   el('confidence').textContent='In progress';
   for (const input of el('form').elements) input.disabled=true;
@@ -222,14 +150,14 @@ async function work(start) {
   catch(error) {
     badge('Interrupted','warn');
     el('feedback').textContent=error.message+' Refresh to reconnect to a submitted run.';
-    el('empty').lastElementChild.textContent='No recording loaded.';
+    el('code').textContent='No XML files loaded.';
     el('confidence').textContent='Unavailable';
   } finally {for (const input of el('form').elements) input.disabled=false;}
 }
 el('form').onsubmit=event=>{
   event.preventDefault();
   work(async()=>{
-    const options={weather:el('weather').value,version:el('version').value,mode:el('xml-mode').checked?'xml':'auto'};
+    const options={weather:el('weather').value,version:el('version').value};
     const run=await (await request('/api/runs',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({prompt:el('prompt').value,options})})).json();
     location.hash=run.id;
@@ -259,33 +187,26 @@ el('model-details').ontoggle = async () => {
   }
 };
 
-el('refine-form').onsubmit = async event => {
-  event.preventDefault();
-  const id = active.id;
-  const button = event.submitter;
-  button.disabled = true;
+el('copy-xml').onclick = async () => {
+  const button = el('copy-xml');
+  const code = el('code');
+  const token = previewToken;
   try {
-    const run = await (await request('/api/runs/' + id + '/refinements', {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({instruction: el('refine-prompt').value})
-    })).json();
-    if (active?.id !== id) return;
-    el('refine-prompt').value = '';
-    location.hash = run.id;
-    work(() => follow(run.id, true));
-  } catch (error) {
-    if (active?.id === id) el('feedback').textContent = error.message;
-  } finally { button.disabled = false; }
+    await navigator.clipboard.writeText(code.textContent);
+    if (token === previewToken) button.textContent = 'Copied';
+  } catch {
+    if (token !== previewToken) return;
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(code);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    button.textContent = 'XML selected';
+  }
 };
-el('revision-parent').onclick = event => {
-  event.preventDefault();
-  const id = active.revision.parent_id;
-  location.hash = id;
-  work(() => follow(id, true));
-};
+
 el('scenario').onclick=()=>preview('scenario.xosc');
 el('road').onclick=()=>preview('road.xodr');
-el('replay').onclick = () => { tab(false); playStream(); };
 el('desktop-replay').onclick=async()=>{
   try {
     const result=await (await request('/api/runs/'+active.id+'/replay',{method:'POST'})).json();

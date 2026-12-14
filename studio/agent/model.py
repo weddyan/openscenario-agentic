@@ -47,7 +47,7 @@ def ask(instruction, payload, output, *, on_messages=None):
             "messages": messages,
             "temperature": 0,
             "max_tokens": 8192
-            if output.__name__ in {"XmlPair", "Revision"}
+            if output is XmlPair
             else 2048
             if output.__name__ in {"Scene", "JunctionPlan"}
             else 512,

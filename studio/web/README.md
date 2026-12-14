@@ -19,22 +19,30 @@ The default queue and run data are local to the process and persistent `STUDIO_D
 | `GET /api/runs/{run_id}/evidence`           | Read measured evidence and model assessment.                       |
 | `GET /api/runs/{run_id}/files/{name}`       | Download an available run artifact.                                |
 | `GET /api/runs/{run_id}/model-messages`     | Read recorded model messages for the run.                          |
-| `POST /api/runs/{run_id}/refinements`       | Submit a revision based on a selected run.                         |
 | `POST /api/runs/{run_id}/replay`            | Request native launcher or web replay, depending on configuration. |
-| `GET /api/runs/{run_id}/stream` (WebSocket) | Stream run progress to the browser.                                |
+| `GET /api/runs/{run_id}/stream` (WebSocket) | Stream interactive esmini replay.                                |
 
-`POST /api/runs` accepts a prompt and optional `options` for `version`, `weather`, and `mode`. The URL fragment can reopen a run after refreshing the browser. Each refinement creates a new run linked to the prior version; later revisions use the selected revision's XML as their starting point.
+`POST /api/runs` accepts a prompt and optional `options` for `version`, `weather`, and `mode`. The URL fragment can reopen a run after refreshing the browser.
+
+## Model messages
+
+Expand **Model messages** to inspect the system and user messages sent during
+generation, repair, and assessment. Entries are ordered by call and include
+the attempt and stage even when the provider fails. Older runs can have an
+empty history.
 
 ## Replay
 
-For an interactive desktop replay, use `STUDIO_NATIVE_REPLAY=1` only on a loopback-bound server with a graphical desktop. The default deployment instead offers the registered `scenario-studio` desktop launcher for downloaded recordings. The containerized `web` image streams the esmini 3D replayer in the Simulation panel over a same-origin WebSocket.
-
-The interactive container replay uses Xvfb, x11vnc, and noVNC. A reverse proxy must forward WebSocket upgrades. Each web worker permits one active replay; stopping playback or leaving the page releases the session. See the [deployment guide](../../deploy/README.md#interactive-replay-and-desktop-launcher).
+The result page shows the OpenSCENARIO and OpenDRIVE XML. Use **Open in
+esmini** to make a fresh recording from the selected XML and loop it at
+real-time speed in the desktop viewer. Set
+`STUDIO_NATIVE_REPLAY=1` only for a loopback-bound server with a graphical
+desktop. Hosted users can register the desktop launcher. [Deployment guide](../../deploy/README.md#interactive-replay-and-desktop-launcher)
 
 ## Access and data handling
 
 The service has no built-in authentication or authorization. Run IDs are capability-like identifiers, not a substitute for access control. Put shared deployments behind authenticated HTTPS access control and avoid exposing the service directly to the public internet.
 
-Run files, prompts, retrieved corpus excerpts, generated XML, and recorded model messages may contain sensitive project data. Protect the persistent volume and model endpoint accordingly. Model-message history can be empty for runs created before message capture was added.
+Run files, prompts, retrieved corpus excerpts, generated XML, and recorded model messages may contain sensitive project data. Protect the persistent volume and model endpoint accordingly.
 
-For run directories, startup, and configuration, see the [top-level guide](../../README.md).
+See [Installation](../../docs/install.md) for local startup and [Configuration](../../docs/configuration.md) for run storage.

@@ -341,11 +341,11 @@ class ScenarioTests(unittest.TestCase):
             "road_sections": [],
         }
         with (
-            patch("studio.agent.DATA", self.root),
-            patch("studio.agent.ATTEMPTS", 2),
-            patch("studio.agent.search", return_value=[]),
+            patch("studio.agent.run_store.DATA", self.root),
+            patch("studio.agent.pipeline.ATTEMPTS", 2),
+            patch("studio.agent.pipeline.search", return_value=[]),
             patch(
-                "studio.agent.ask",
+                "studio.agent.pipeline.ask",
                 side_effect=[
                     pair,
                     Grade(score=15, explanation="Weak match"),
@@ -353,7 +353,7 @@ class ScenarioTests(unittest.TestCase):
                 ],
             ),
             patch(
-                "studio.agent.tool",
+                "studio.agent.mcp_client.tool",
                 side_effect=[
                     {},
                     {"evidence": evidence},
@@ -377,11 +377,12 @@ class ScenarioTests(unittest.TestCase):
         from httpx import ReadTimeout
 
         with (
-            patch("studio.agent.DATA", self.root),
-            patch("studio.agent.ATTEMPTS", 3),
-            patch("studio.agent.search", return_value=[]),
+            patch("studio.agent.run_store.DATA", self.root),
+            patch("studio.agent.pipeline.ATTEMPTS", 3),
+            patch("studio.agent.pipeline.search", return_value=[]),
             patch(
-                "studio.agent.ask", side_effect=ReadTimeout("timed out")
+                "studio.agent.pipeline.ask",
+                side_effect=ReadTimeout("timed out"),
             ) as ask,
         ):
             state = generate(new_run("A junction with a pedestrian"))
@@ -393,11 +394,14 @@ class ScenarioTests(unittest.TestCase):
         """Expose invalid generated XML as an unplayable draft."""
         pair = XmlPair(xosc="<broken", xodr=self.road)
         with (
-            patch("studio.agent.DATA", self.root),
-            patch("studio.agent.ATTEMPTS", 1),
-            patch("studio.agent.search", return_value=[]),
-            patch("studio.agent.ask", return_value=pair),
-            patch("studio.agent.tool", side_effect=ValueError("Invalid XML")),
+            patch("studio.agent.run_store.DATA", self.root),
+            patch("studio.agent.pipeline.ATTEMPTS", 1),
+            patch("studio.agent.pipeline.search", return_value=[]),
+            patch("studio.agent.pipeline.ask", return_value=pair),
+            patch(
+                "studio.agent.mcp_client.tool",
+                side_effect=ValueError("Invalid XML"),
+            ),
         ):
             state = generate(new_run("A junction", options=Options(mode="xml")))
             self.assertEqual(

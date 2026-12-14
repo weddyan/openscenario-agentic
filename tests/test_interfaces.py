@@ -5,6 +5,7 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from studio.agent import new_run, tool
 from studio.agent.highway import Highway, render
@@ -66,6 +67,15 @@ class InterfaceTests(unittest.TestCase):
                 client.get(path + "/files/scenario.xosc").headers["x-content-type-options"],
                 "nosniff",
             )
+
+    def test_replay_stream_rejects_cross_origin_and_unknown_runs(self):
+        client = TestClient(app)
+        path = f"/api/runs/{uuid4()}/stream"
+        for origin in ("https://other.example", "http://testserver"):
+            with self.assertRaises(WebSocketDisconnect) as error:
+                with client.websocket_connect(path, headers={"origin": origin}):
+                    self.fail("An unknown run cannot start a viewer")
+            self.assertEqual(error.exception.code, 1008)
 
     def test_launcher_rejects_host_and_path(self):
         for value in [

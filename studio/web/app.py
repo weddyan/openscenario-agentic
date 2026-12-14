@@ -7,16 +7,20 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from studio.agent import generate, new_run
 from studio.agent.options import Options
 from studio.settings import DATA
 from studio.simulation import simulator
+from studio.web import replay as embedded_replay
 
 app = FastAPI(title="Scenario Studio")
+if embedded_replay.available():
+    app.mount("/novnc", StaticFiles(directory=embedded_replay.NOVNC), name="novnc")
 pool = ThreadPoolExecutor(max_workers=1)
 worker_id = uuid4().hex
 capacity = threading.BoundedSemaphore(5)
@@ -120,6 +124,7 @@ def result(run_id):
         sizes={name: (directory / name).stat().st_size for name in files},
         versions=state.get("versions", {}),
         replayable=replayable,
+        embedded_replay=replayable and embedded_replay.available(),
     )
 
 
@@ -182,6 +187,24 @@ def replay(run_id: UUID, request: Request):
         simulator().replay(directory)
         return {"opened": True}
     return {"uri": "scenario-studio://replay/" + run_id.hex}
+
+
+@app.websocket("/api/runs/{run_id}/stream")
+async def replay_stream(websocket: WebSocket, run_id: UUID):
+    origin = websocket.headers.get("origin")
+    host = websocket.headers.get("host")
+    if origin not in {f"http://{host}", f"https://{host}"}:
+        await websocket.close(code=1008)
+        return
+    try:
+        directory, view = result(run_id)
+    except HTTPException:
+        await websocket.close(code=1008)
+        return
+    if not view["embedded_replay"]:
+        await websocket.close(code=1013)
+        return
+    await embedded_replay.stream(websocket, directory)
 
 
 @app.get("/", include_in_schema=False)

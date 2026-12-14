@@ -48,7 +48,13 @@ function tab(xml) {
   el('xml').setAttribute('aria-pressed',String(xml));
 }
 el('simulation').onclick=()=>tab(false);
-el('xml').onclick=()=>tab(true);
+el('xml').onclick=()=>{
+  if (replayClient) {
+    closeStream('Replay stopped.');
+    el('replay').disabled = !active?.embedded_replay;
+  }
+  tab(true);
+};
 function filePath(name) {return '/api/runs/'+active.id+'/files/'+name;}
 async function preview(name) {
   const token=++previewToken;
@@ -85,27 +91,52 @@ function downloads() {
   el('scenario').disabled=!active?.files.includes('scenario.xosc');
   el('road').disabled=!active?.files.includes('road.xodr');
 }
-function snapshot(run) {
-  if (!run.actors.length || !run.lanes) {
-    el('empty').lastElementChild.textContent=run.replayable?'Open the native recording to inspect this scene.':'No simulation recording is available.';
+let replayClient;
+let replayRequest = 0;
+function closeStream(message) {
+  replayRequest++;
+  replayClient?.disconnect();
+  replayClient = null;
+  el('stream').replaceChildren();
+  el('stream').hidden = el('replay-help').hidden = true;
+  el('empty').hidden = false;
+  el('empty').lastElementChild.textContent = message;
+  el('replay').textContent = 'Play 3D replay';
+}
+async function playStream() {
+  if (replayClient) {
+    closeStream('Replay stopped.');
     return;
   }
-  el('snapshot').hidden=false;
-  el('empty').hidden=true;
-  const gaps=[...new Set(run.actors.map(a=>a.initial_gap_m))].sort((a,b)=>a-b);
-  el('lanes').style.minWidth=(gaps.length*115)+'px';
-  const lanes=Array.from({length:run.lanes},()=>node('div',null,'lane'));
-  el('lanes').replaceChildren(...lanes);
-  for (const actor of run.actors) {
-    const isEgo=actor.actor==='Ego';
-    const gap=actor.initial_gap_m;
-    const label=isEgo?'Ego':actor.type.replace('heavy_','')+' '+(gap>=0?'+':'')+gap+' m';
-    const marker=node('div',label,'vehicle'+(isEgo?' ego':''));
-    const speed=actor.initial_kmh===actor.final_kmh?actor.initial_kmh:actor.initial_kmh+' → '+actor.final_kmh;
-    marker.append(node('span',speed+' km/h'));
-    marker.title=actor.actor+' · '+actor.initial_kmh+' → '+actor.final_kmh+' km/h';
-    marker.style.left=100*(gaps.indexOf(gap)+0.5)/gaps.length+'%';
-    lanes[actor.initial_lane-1]?.append(marker);
+  const token = ++replayRequest;
+  el('replay').disabled = true;
+  el('empty').lastElementChild.textContent = 'Connecting to esmini…';
+  try {
+    const {default: RFB} = await import('/novnc/core/rfb.js');
+    if (token !== replayRequest) return;
+    const url = new URL('/api/runs/' + active.id + '/stream', location.href);
+    url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const client = new RFB(el('stream'), url.href);
+    replayClient = client;
+    client.scaleViewport = true;
+    client.addEventListener('connect', () => {
+      if (token !== replayRequest) return;
+      el('empty').hidden = true;
+      el('stream').hidden = el('replay-help').hidden = false;
+      el('replay').textContent = 'Stop replay';
+      el('replay').disabled = false;
+      client.focus();
+    });
+    client.addEventListener('disconnect', event => {
+      if (token !== replayRequest) return;
+      replayClient = null;
+      closeStream(event.detail.clean ? 'Replay ended.' : 'Replay connection unavailable. Try again or open esmini on your desktop.');
+      el('replay').disabled = false;
+    });
+  } catch {
+    if (token !== replayRequest) return;
+    closeStream('Replay could not start.');
+    el('replay').disabled = false;
   }
 }
 function present(run) {
@@ -122,11 +153,14 @@ function present(run) {
       ? `Confidence ${run.score}/100 · ${run.confidence}`
       : 'Confidence unavailable';
   }
-  el('replay').disabled=!ready;
+  el('replay').disabled = !run.embedded_replay;
+  el('replay').hidden = !run.embedded_replay;
+  el('desktop-replay').hidden = !ready;
   el('trace').hidden=!run.files.includes('trace.osi');
   el('trace').href=filePath('trace.osi');
   downloads();
-  snapshot(run);
+  closeStream(run.embedded_replay ? 'Play the recorded scene in esmini.' :
+    ready ? 'Open the recording in the esmini desktop player.' : 'No simulation recording is available.');
   const name=Object.keys(files).find(key=>run.files.includes(key));
   if (name) {preview(name); if (!ready) tab(true);}
 }
@@ -165,7 +199,8 @@ async function work(start) {
   tab(false);
   progress('queued');
   badge('Working','busy');
-  el('snapshot').hidden=el('trace').hidden=true;
+  closeStream('Preparing the recording…');
+  el('trace').hidden = el('desktop-replay').hidden = true;
   el('empty').hidden=false;
   el('empty').lastElementChild.textContent='Preparing the recording…';
   el('code').textContent='Waiting for the XML files…';
@@ -193,7 +228,8 @@ el('form').onsubmit=event=>{
 };
 el('scenario').onclick=()=>preview('scenario.xosc');
 el('road').onclick=()=>preview('road.xodr');
-el('replay').onclick=async()=>{
+el('replay').onclick = () => { tab(false); playStream(); };
+el('desktop-replay').onclick=async()=>{
   try {
     const result=await (await request('/api/runs/'+active.id+'/replay',{method:'POST'})).json();
     if(result.uri) location.href=result.uri;

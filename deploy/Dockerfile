@@ -27,6 +27,12 @@ COPY deploy/esmini.sh /opt/esmini/run
 ENV ESMINI_BIN=/opt/esmini/run
 ENTRYPOINT ["scenario-studio","mcp","simulator"]
 FROM simulator AS web
+RUN apt-get update && apt-get install -y --no-install-recommends xvfb x11vnc novnc libgl1-mesa-dri:amd64 && rm -rf /var/lib/apt/lists/*
+COPY .runtime/linux/esmini-demo/bin/replayer /opt/esmini/replayer-bin
+COPY --chmod=755 deploy/replayer.sh /opt/esmini/replayer
+COPY .runtime/linux/esmini-demo/resources/models /opt/esmini/resources/models
+COPY .runtime/linux/esmini-demo/resources/traffic_signals /opt/esmini/resources/traffic_signals
+COPY .runtime/linux/esmini-demo/resources/model_ids.txt /opt/esmini/resources/model_ids.txt
 COPY --from=retrieval /seed/index.sqlite /seed/index.sqlite
 COPY --from=retrieval /corpus/alks/LICENSE /seed/ALKS-LICENSE
 COPY --from=retrieval /corpus/ncap/LICENSE /seed/NCAP-LICENSE

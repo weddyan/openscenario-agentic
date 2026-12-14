@@ -62,7 +62,7 @@ Models must support structured JSON output. Set `STUDIO_JSON_MODE=object` for JS
 
 Start Docker Desktop and install kubectl and k3d. From the repository root run `bash scripts/local.sh k3d`. The script starts the local model if needed, builds the image, imports it into a dedicated k3d cluster and forwards [the web service](http://127.0.0.1:8080). With an existing model endpoint, `bash deploy/k3d.sh` runs the deployment alone.
 
-For a containerized or remote server, install the launcher once on the visitor's desktop. Bind it to the trusted origin serving the recorded artifacts.
+The containerized web workspace includes an interactive esmini replay. Select **Play 3D replay** in the Simulation tab. To also open recordings in a separate desktop window, install the launcher and bind it to the origin serving the recorded artifacts.
 
 ```bash
 .venv/bin/python scripts/install-launcher.py --origin http://127.0.0.1:8080 \

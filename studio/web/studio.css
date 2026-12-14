@@ -65,24 +65,20 @@ li.failed:before { content:"!"; background:#fff0d6; color:#88520a }
 .toolbar,.footer { padding:16px 24px }
 .segments { background:var(--bg); gap:0; padding:4px; border-radius:12px }
 .segments button,#source button { background:transparent; color:var(--muted); padding:7px 14px; border-radius:9px; font-size:13px }
-.segments button[aria-pressed=true],#replay,.file a { background:white; color:var(--ink); border:1px solid var(--line); box-shadow:0 2px 6px #0000000a }
+.segments button[aria-pressed=true],#replay,#desktop-replay,.file a { background:white; color:var(--ink); border:1px solid var(--line); box-shadow:0 2px 6px #0000000a }
 .screen { background:#191c22; color:#f2f5fc; height:clamp(345px,44vh,540px); overflow:auto }
 #visual { display:grid; align-items:center }
 #empty { text-align:center; padding:24px }
-#empty p,#snapshot small,#snapshot span { color:#b5bfce }
-#snapshot .bar,#snapshot small { display:flex; padding:18px 22px; font-size:13px }
-#lanes { background:#2a303b; border-top:3px solid #f3c55c; border-bottom:2px solid #8e98a9 }
-.lane { position:relative; min-height:68px; border-bottom:1px dashed #7b8390; display:flex; align-items:center }
-.vehicle { position:absolute; transform:translateX(-50%); white-space:nowrap; display:grid; justify-items:center; gap:3px; font-size:11px; color:white }
-.vehicle:before { content:""; width:38px; height:18px; border:3px solid #ffab39; background:linear-gradient(90deg,#ffab39 10%,#573a2d 10% 22%,#ffab39 22% 64%,#573a2d 64% 79%,#ffab39 79%); border-radius:5px 8px 8px 5px }
-.ego:before { filter:hue-rotate(186deg) saturate(1.7) }
+#empty p { color:#b5bfce }
+#stream { width:100%; height:100%; min-height:0; overflow:hidden }
+#replay-help { padding:8px 18px; background:#fafafc }
 #source { display:flex; flex-direction:column }
 #source .row { padding:10px 14px; border-bottom:1px solid #3b414d }
 #source button { color:#c2c9d5 }
 #source button[aria-pressed=true] { background:#363e4e; color:white }
 pre { margin:0; padding:18px; overflow:auto; color:#b8d7ff; font:13px/1.6 ui-monospace, monospace }
 .footer { background:#fafafc }
-#replay,.file a { padding:8px 12px; border-radius:10px; font-size:13px }
+#replay,#desktop-replay,.file a { padding:8px 12px; border-radius:10px; font-size:13px }
 a { color:var(--blue); text-decoration:none; font-size:13px }
 #downloads { margin-top:16px }
 .file { min-width:0; border:1px solid var(--line); border-radius:12px; background:#fafafc; padding:14px 12px; gap:9px; font-size:13px }

@@ -17,6 +17,13 @@
 !.runtime/linux/esmini-demo/
 !.runtime/linux/esmini-demo/bin/
 !.runtime/linux/esmini-demo/bin/esmini
+!.runtime/linux/esmini-demo/bin/replayer
+!.runtime/linux/esmini-demo/resources/
+!.runtime/linux/esmini-demo/resources/model_ids.txt
+!.runtime/linux/esmini-demo/resources/models/
+!.runtime/linux/esmini-demo/resources/models/**
+!.runtime/linux/esmini-demo/resources/traffic_signals/
+!.runtime/linux/esmini-demo/resources/traffic_signals/**
 !.runtime/linux/esmini-demo/3rd_party_terms_and_licenses/
 !.runtime/linux/esmini-demo/3rd_party_terms_and_licenses/**
 !.runtime/alks/

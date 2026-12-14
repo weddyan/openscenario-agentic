@@ -57,11 +57,7 @@
         </div>
         <div id="visual" class="screen">
           <div id="empty"><strong>Simulation preview</strong><p>Generate a scenario to inspect the recording.</p></div>
-          <div id="snapshot" hidden>
-            <div class="bar"><strong>Initial positions</strong><span>Travel direction →</span></div>
-            <div id="lanes"></div>
-            <small>Signed distances from Ego · schematic view</small>
-          </div>
+          <div id="stream" aria-label="Interactive esmini replay" hidden></div>
         </div>
         <div id="source" class="screen" hidden>
           <div class="row">
@@ -70,9 +66,11 @@
           </div>
           <pre tabindex="0" aria-label="XML source"><code id="code">Generate a scenario to preview the XML.</code></pre>
         </div>
+        <p id="replay-help" hidden>Click the video to focus. Press Space to pause or resume and K to cycle the camera.</p>
         <div class="bar footer">
           <span id="confidence" aria-live="polite">No recording yet</span>
-          <button id="replay" disabled>▷ &nbsp;Open in esmini</button>
+          <div class="row"><button id="desktop-replay" hidden>Open in esmini</button>
+            <button id="replay" disabled>Play 3D replay</button></div>
         </div>
       </section>
       <section class="card">

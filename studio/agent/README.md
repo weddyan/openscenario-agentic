@@ -9,3 +9,9 @@ Use `scenario-studio generate "BRIEF" --weather rain --version 1.3` for a rainy 
 Add measurable requirements in checks.py and expose their measurements through a simulation analyzer. Extend the highway tool only for scenarios it can represent exactly. Use raw XML for other topologies. Model settings are operator-owned and loaded at process startup.
 
 Additional hard acceptance rules can be registered under scenario_studio.checks as callables taking the Requirements object and the complete analyzer evidence dictionary. Return a list of failed checks; an empty list means the checks passed.
+
+For a generic request to choose an intersection test, auto mode uses the pinned
+Vector NCAP X-Intersection map. It composes two perpendicular straight-through
+routes with staggered arrivals and checks both exits against the OSI trace.
+The map's unchanged topology is validated against the standalone OpenDRIVE 1.7
+schema with a matching version header.

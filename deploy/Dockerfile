@@ -33,6 +33,7 @@ COPY --chmod=755 deploy/replayer.sh /opt/esmini/replayer
 COPY .runtime/linux/esmini-demo/resources/models /opt/esmini/resources/models
 COPY .runtime/linux/esmini-demo/resources/traffic_signals /opt/esmini/resources/traffic_signals
 COPY .runtime/linux/esmini-demo/resources/model_ids.txt /opt/esmini/resources/model_ids.txt
+COPY --from=retrieval /corpus/ncap/OpenDRIVE/NCAP/X-Intersection_NCAP.xodr .runtime/ncap/OpenDRIVE/NCAP/X-Intersection_NCAP.xodr
 COPY --from=retrieval /seed/index.sqlite /seed/index.sqlite
 COPY --from=retrieval /corpus/alks/LICENSE /seed/ALKS-LICENSE
 COPY --from=retrieval /corpus/ncap/LICENSE /seed/NCAP-LICENSE

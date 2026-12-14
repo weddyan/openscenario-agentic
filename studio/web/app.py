@@ -113,6 +113,7 @@ def result(run_id):
         stage=state["stage"],
         outcome=outcome,
         confidence=confidence,
+        score=score if replayable else None,
         summary=summary,
         files=files,
         options=state.get("options", {}),

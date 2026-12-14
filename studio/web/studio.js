@@ -115,7 +115,13 @@ function present(run) {
   progress(ready?'complete':run.phase,!ready);
   badge(matched?'Ready':ready?'Review suggested':'Incomplete',matched?'':'warn');
   el('feedback').textContent=run.summary || 'Open the recording for visual review.';
-  el('confidence').textContent=ready?(run.confidence==='Unrated'?'Confidence unavailable':run.confidence+' confidence'):'No recording available';
+  const confidence = el('confidence');
+  confidence.textContent = 'No recording available';
+  if (ready) {
+    confidence.textContent = Number.isInteger(run.score)
+      ? `Confidence ${run.score}/100 · ${run.confidence}`
+      : 'Confidence unavailable';
+  }
   el('replay').disabled=!ready;
   el('trace').hidden=!run.files.includes('trace.osi');
   el('trace').href=filePath('trace.osi');

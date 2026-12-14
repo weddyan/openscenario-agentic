@@ -45,7 +45,8 @@ button:focus-visible,a:focus-visible,textarea:focus-visible,select:focus-visible
 .options { border-top:1px solid var(--line); padding-top:16px }
 .options label { min-width:0 }
 select { display:block; width:100%; margin-top:5px; background:var(--bg); color:var(--ink); padding:7px; border-radius:7px }
-.mode { display:flex; align-items:center; gap:6px; margin:14px 0 }
+.mode { display:flex; align-items:center; gap:6px; margin:14px 0 4px }
+.mode-help { margin:0 0 14px 24px }
 .primary { width:100%; padding:13px; color:white; background:var(--blue); border-radius:13px; font-size:16px }
 .primary:hover:enabled { background:#005ebf }
 progress { display:block; width:100%; height:7px; margin:16px 0; border:0; accent-color:var(--blue) }

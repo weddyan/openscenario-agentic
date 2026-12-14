@@ -34,7 +34,8 @@
             </select>
           </label>
         </div>
-        <label class="mode"><input id="xml-mode" type="checkbox"> Use full XML generation for advanced road layouts and triggers</label>
+        <label class="mode"><input id="xml-mode" type="checkbox" aria-describedby="xml-help"> Use full XML generation</label>
+        <p id="xml-help" class="mode-help">Ask the model to write both XML files directly. Use this for custom road layouts or triggers. Leave it off for automatic mode.</p>
         <button id="submit" class="primary">Generate scenario</button>
       </form>
       <section class="card">
@@ -70,7 +71,7 @@
           <pre tabindex="0" aria-label="XML source"><code id="code">Generate a scenario to preview the XML.</code></pre>
         </div>
         <div class="bar footer">
-          <span id="confidence">No recording yet</span>
+          <span id="confidence" aria-live="polite">No recording yet</span>
           <button id="replay" disabled>▷ &nbsp;Open in esmini</button>
         </div>
       </section>

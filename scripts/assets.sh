@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Prepare pinned simulator and corpus assets under .runtime.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .runtime
@@ -10,6 +11,7 @@ checkout() {
     git -C "$dest" remote add origin "https://github.com/$repo.git"
   fi
   if [[ "$(git -C "$dest" rev-parse --verify HEAD 2>/dev/null || true)" != "$commit" ]]; then
+    # Fetch only the pinned revision to keep local clones small.
     git -C "$dest" fetch --depth 1 origin "$commit"
     git -C "$dest" checkout --detach FETCH_HEAD
   fi
@@ -37,11 +39,13 @@ esac
 if [[ ! -x ".runtime/$dest/esmini-demo/bin/esmini" ]]; then
   zip=".runtime/$dest.zip"
   if [[ ! -f "$zip" ]]; then
+    # Publish the cached archive only after the download succeeds.
     curl -fL --retry 2 \
       "https://github.com/esmini/esmini/releases/download/v3.12.2/esmini-demo_${label}.zip" \
       -o "$zip.partial"
     mv "$zip.partial" "$zip"
   fi
+  # Verify cached downloads too before extracting the simulator.
   printf '%s  %s\n' "$digest" "$zip" | shasum -a 256 -c -
   unzip -qo "$zip" -d ".runtime/$dest"
 fi

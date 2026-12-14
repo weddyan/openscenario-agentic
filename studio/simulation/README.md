@@ -11,10 +11,10 @@ scenario-studio analyze trace.osi road.xodr
 scenario-studio mcp simulator
 ```
 
-The `run_trace` MCP tool reads an attempt from `STUDIO_DATA/runs/<run-id>/<attempt>/`, validates its XML, runs the configured simulator, and returns observations. The default esmini adapter uses a fixed 0.05-second step, a 45-second wall-clock timeout, native DAT replay, and OSI 3.5 GroundTruth. Override the simulator timeout with `STUDIO_SIM_TIMEOUT`.
+The stdio `run_trace` tool reads an attempt from `STUDIO_DATA/runs/<run-id>/<attempt>/`, validates its XML, runs the configured simulator, and returns observations. The default esmini adapter uses a fixed 0.05-second step, a 45-second wall-clock timeout, native DAT replay, and OSI 3.5 GroundTruth. Override the simulator timeout with `STUDIO_SIM_TIMEOUT`.
 
 The [simulation service](service.py) implements `run_trace` independently
-of FastMCP registration. See [MCP tool contracts](../../docs/contributing-mcp.md#tool-contracts).
+of FastMCP registration. The HTTP `simulate_xml` tool accepts XML directly and returns evidence and recordings after simulating in a temporary directory. See [MCP tool contracts](../../docs/contributing-mcp.md#tool-contracts).
 
 ## Add a simulator adapter
 

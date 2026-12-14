@@ -3,21 +3,24 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 cluster=scenario-studio
 bash scripts/assets.sh Linux
-docker build \
-  --target web \
-  -t scenario-studio:0.1.0 \
-  -f deploy/Dockerfile \
-  .
-if ! k3d cluster list --no-headers |
-  awk -v cluster="$cluster" '$1 == cluster { found = 1 } END { exit !found }'; then
+images=(scenario-studio:0.1.0 scenario-studio-validator:0.1.0 scenario-studio-simulator:0.1.0)
+targets=(web validator simulator)
+for i in "${!targets[@]}"; do
+  docker build --target "${targets[$i]}" -t "${images[$i]}" -f deploy/Dockerfile .
+done
+cluster_status=$(k3d cluster list --no-headers |
+  awk -v cluster="$cluster" '$1 == cluster {print $2}')
+if [[ -z "$cluster_status" ]]; then
   k3d cluster create "$cluster" \
     --no-lb \
     --kubeconfig-update-default=false \
     --kubeconfig-switch-context=false
+elif [[ "$cluster_status" == 0/* ]]; then
+  k3d cluster start "$cluster"
 fi
 k3d kubeconfig get "$cluster" >.runtime/kubeconfig
 export KUBECONFIG="$PWD/.runtime/kubeconfig"
-k3d image import -c "$cluster" scenario-studio:0.1.0
+k3d image import -c "$cluster" "${images[@]}"
 kubectl create configmap scenario-model \
   --from-literal="STUDIO_MODEL_URL=${STUDIO_MODEL_URL:-http://host.docker.internal:11434/v1}" \
   --from-literal="STUDIO_MODEL=${STUDIO_MODEL:-qwen2.5-coder:3b}" \
@@ -25,9 +28,12 @@ kubectl create configmap scenario-model \
   -o yaml |
   kubectl apply -f -
 kubectl apply -f deploy/kubernetes.yaml
-kubectl rollout restart deploy/scenario-studio
-kubectl rollout status deploy/scenario-studio \
-  --timeout=180s
+# Wait for both MCP backends before forwarding the Studio service.
+deployments=(scenario-studio-validator scenario-studio-simulator scenario-studio)
+kubectl rollout restart "${deployments[@]/#/deployment/}"
+for deployment in "${deployments[@]}"; do
+  kubectl rollout status "deployment/$deployment" --timeout=180s
+done
 port=${PORT:-8080}
 pid_file=".runtime/port-forward-$port.pid"
 if [[ -f "$pid_file" ]]; then

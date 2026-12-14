@@ -7,6 +7,9 @@ Environment variables are read when the process starts. Defaults shown here matc
 | `STUDIO_MODEL_URL`     | `http://127.0.0.1:11434/v1`                                                                       | Base URL for the OpenAI-compatible chat-completions API.                                                 |
 | `STUDIO_MODEL`         | `qwen2.5-coder:3b`                                                                                | Model name sent to the configured endpoint.                                                              |
 | `STUDIO_API_KEY`       | Unset                                                                                             | Optional bearer token for model providers that require one. Store it as a secret, not in source control. |
+| `STUDIO_VALIDATOR_MCP_URL` | Unset | Validator Streamable HTTP endpoint. Configure both MCP URLs to use HTTP. |
+| `STUDIO_SIMULATOR_MCP_URL` | Unset | Simulator Streamable HTTP endpoint. Leave both MCP URLs unset to use stdio. |
+| `STUDIO_MCP_ALLOWED_HOSTS` | Unset | Space-separated extra Host header values, including the port, accepted by an HTTP MCP server. Loopback hosts on the listening port are included automatically. |
 | `STUDIO_JSON_MODE`     | Unset                                                                                             | Set to `object` for providers that support JSON-object output but not JSON Schema output.                |
 | `STUDIO_MODEL_TIMEOUT` | `60` seconds                                                                                      | Model request timeout; accepts a numeric number of seconds.                                              |
 | `STUDIO_SIM_TIMEOUT`   | `45` seconds                                                                                      | Simulator wall-clock timeout per attempt, in seconds.                                                    |
@@ -22,8 +25,14 @@ Environment variables are read when the process starts. Defaults shown here matc
 | `PYTHON`               | `python3`                                                                                         | Interpreter selected by bootstrap. Requires Python 3.11 or newer.                                        |
 | `PORT`                 | `8000` native / `8080` k3d                                                                        | Port used by `scripts/local.sh`; on k3d this is the host-side forwarded port.                            |
 
-The `scenario-studio web` command also accepts `--host` and `--port`; its defaults are `127.0.0.1` and `8000`. In Kubernetes, model settings are supplied through the `scenario-model` ConfigMap and `STUDIO_API_KEY` through the optional `scenario-model-key` Secret.
+The `scenario-studio web` command also accepts `--host` and `--port`; its defaults are `127.0.0.1` and `8000`. The [Kubernetes manifest](../deploy/kubernetes.yaml) sets both MCP URLs to the internal Services. Keep `STUDIO_SIM_TIMEOUT` consistent on the Studio and simulator Deployments if overriding it. In Kubernetes, model settings are supplied through the `scenario-model` ConfigMap and `STUDIO_API_KEY` through the optional `scenario-model-key` Secret.
+
+## Model endpoint
 
 For Ollama, set `STUDIO_MODEL_URL` to `http://127.0.0.1:11434/v1`; for another provider, use its OpenAI-compatible API base URL, typically ending in `/v1`. The application adds `/chat/completions` to the base URL. Set `STUDIO_API_KEY` only when the selected provider requires a bearer token.
+
+A remote provider must support OpenAI-compatible chat completions and structured JSON output. For endpoints running outside the pod, follow the [deployment networking steps](../deploy/README.md#ports-restarts-and-remote-models).
+
+## Timeouts and failures
 
 A model transport failure ends the current run. If simulation already produced a recording, the run retains it for review. Tune the model timeout for your endpoint and the simulator timeout for the size of your scenarios.

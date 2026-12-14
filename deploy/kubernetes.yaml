@@ -29,6 +29,11 @@ spec:
           image: scenario-studio:0.1.0
           imagePullPolicy: IfNotPresent
           ports: [{containerPort: 8000}]
+          env:
+            - name: STUDIO_VALIDATOR_MCP_URL
+              value: http://scenario-studio-validator:8001/mcp
+            - name: STUDIO_SIMULATOR_MCP_URL
+              value: http://scenario-studio-simulator:8001/mcp
           envFrom:
             - configMapRef: {name: scenario-model}
             - secretRef: {name: scenario-model-key, optional: true}
@@ -53,3 +58,98 @@ metadata:
 spec:
   selector: {app: scenario-studio}
   ports: [{port: 8000, targetPort: 8000}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scenario-studio-validator
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: scenario-studio-validator}
+  template:
+    metadata:
+      labels: {app: scenario-studio-validator, component: scenario-mcp}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: validator
+          image: scenario-studio-validator:0.1.0
+          imagePullPolicy: IfNotPresent
+          args: [--transport, streamable-http, --host, "0.0.0.0", --port, "8001"]
+          ports: [{containerPort: 8001}]
+          env:
+            - name: STUDIO_MCP_ALLOWED_HOSTS
+              value: scenario-studio-validator:8001
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 100m, memory: 64Mi}
+            limits: {cpu: "500m", memory: 512Mi}
+          readinessProbe:
+            tcpSocket: {port: 8001}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: scenario-studio-validator
+spec:
+  selector: {app: scenario-studio-validator}
+  ports: [{port: 8001, targetPort: 8001}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scenario-studio-simulator
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: scenario-studio-simulator}
+  template:
+    metadata:
+      labels: {app: scenario-studio-simulator, component: scenario-mcp}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      containers:
+        - name: simulator
+          image: scenario-studio-simulator:0.1.0
+          imagePullPolicy: IfNotPresent
+          args: [--transport, streamable-http, --host, "0.0.0.0", --port, "8001"]
+          ports: [{containerPort: 8001}]
+          env:
+            - name: STUDIO_MCP_ALLOWED_HOSTS
+              value: scenario-studio-simulator:8001
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "2", memory: 1Gi}
+          readinessProbe:
+            tcpSocket: {port: 8001}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: scenario-studio-simulator
+spec:
+  selector: {app: scenario-studio-simulator}
+  ports: [{port: 8001, targetPort: 8001}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: scenario-studio-mcp
+spec:
+  podSelector:
+    matchLabels: {component: scenario-mcp}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app: scenario-studio}
+      ports:
+        - {protocol: TCP, port: 8001}

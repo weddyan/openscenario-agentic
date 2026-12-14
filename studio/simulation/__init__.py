@@ -119,7 +119,8 @@ class Esmini:
             cwd=directory,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            start_new_session=True,
+            # The native supervisor shuts down the entire process group.
+            start_new_session=os.getenv("STUDIO_MANAGED_NATIVE") != "1",
         )
 
 

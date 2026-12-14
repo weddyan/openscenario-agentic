@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Install the CLI and build the local index from the pinned upstream corpora.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -14,6 +15,7 @@ if ! "$python" -c 'import sys; raise SystemExit(sys.version_info < (3, 11))'; th
   exit 1
 fi
 
+# Reuse the virtual environment only if its Python major/minor matches.
 python_version=$("$python" -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')
 if [[ -x .venv/bin/python ]]; then
   venv_version=$(.venv/bin/python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')

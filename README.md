@@ -13,6 +13,8 @@ The demo starts with a plain-English brief for a six-lane highway with Ego, a bu
 
 ## Architecture and workflow
 
+This diagram shows the native workflow. Kubernetes uses the same generation loop with [two independent MCP Pods](deploy/README.md).
+
 ![Closed-loop scenario generation and evidence review](docs/rag-openscenario-workflow.svg)
 
 1. **Retrieve** relevant scenario and road examples with SQLite FTS5/BM25, deterministic hashed term vectors, and protocol synonyms.
@@ -31,6 +33,8 @@ bash scripts/local.sh native
 ```
 
 Open [the local workspace](http://127.0.0.1:8000), submit a brief, and inspect the XML, evidence, replay, and recorded model messages. The launcher can start Ollama and pull `qwen2.5-coder:3b`. Native replay is for loopback use.
+
+For a three-Pod local Kubernetes deployment, run `bash scripts/local.sh k3d` after installing the [k3d prerequisites](deploy/README.md).
 
 ## CLI and configuration
 

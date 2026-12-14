@@ -1,0 +1,3 @@
+right side merge in front of ego
+adjacent car changes into ego lane
+right lane cut-in on a motorway

@@ -1,0 +1,48 @@
+<OpenDRIVE>
+  <header revMajor="1" revMinor="7"/>
+  <road name="Highway" length="1212.7777777777778" id="1" junction="-1">
+    <type s="0" type="motorway"/>
+    <planView>
+      <geometry s="0" x="0" y="0" hdg="0" length="1212.7777777777778">
+        <line/>
+      </geometry>
+    </planView>
+    <lanes>
+      <laneSection s="0">
+        <left>
+          <lane id="3" type="driving" level="false">
+            <width sOffset="0" a="3.6" b="0" c="0" d="0"/>
+            <roadMark sOffset="0" type="broken" weight="standard" color="standard" width="0.15"/>
+          </lane>
+          <lane id="2" type="driving" level="false">
+            <width sOffset="0" a="3.6" b="0" c="0" d="0"/>
+            <roadMark sOffset="0" type="broken" weight="standard" color="standard" width="0.15"/>
+          </lane>
+          <lane id="1" type="driving" level="false">
+            <width sOffset="0" a="3.6" b="0" c="0" d="0"/>
+            <roadMark sOffset="0" type="broken" weight="standard" color="standard" width="0.15"/>
+          </lane>
+        </left>
+        <center>
+          <lane id="0" type="none" level="false">
+            <roadMark sOffset="0" type="solid" weight="standard" color="standard" width="0.15"/>
+          </lane>
+        </center>
+        <right>
+          <lane id="-1" type="driving" level="false">
+            <width sOffset="0" a="3.6" b="0" c="0" d="0"/>
+            <roadMark sOffset="0" type="broken" weight="standard" color="standard" width="0.15"/>
+          </lane>
+          <lane id="-2" type="driving" level="false">
+            <width sOffset="0" a="3.6" b="0" c="0" d="0"/>
+            <roadMark sOffset="0" type="broken" weight="standard" color="standard" width="0.15"/>
+          </lane>
+          <lane id="-3" type="driving" level="false">
+            <width sOffset="0" a="3.6" b="0" c="0" d="0"/>
+            <roadMark sOffset="0" type="broken" weight="standard" color="standard" width="0.15"/>
+          </lane>
+        </right>
+      </laneSection>
+    </lanes>
+  </road>
+</OpenDRIVE>

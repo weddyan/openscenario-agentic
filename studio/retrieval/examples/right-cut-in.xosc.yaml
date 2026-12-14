@@ -1,0 +1,16 @@
+id: DEMO-RIGHT-CUT-IN-001
+standard: OpenSCENARIO XML 1.2
+source: right-cut-in.xosc
+search_text: "Highway right-side cut-in. An adjacent car merges in front of Ego."
+actor: Traffic1
+initial_relation: "100 m ahead of Ego in the adjacent right lane at 92 km/h."
+target: "Ego's middle lane."
+trigger_meaning: "Begin the lane change after 5 s of simulation time."
+example_parameters:
+  initial_gap_m: 100
+  traffic_speed_kmh: 92
+  lane_change_trigger_s: 5
+symbols:
+  - LaneChangeAction
+  - AbsoluteTargetLane
+  - SimulationTimeCondition

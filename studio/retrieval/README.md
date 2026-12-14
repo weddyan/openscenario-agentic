@@ -1,80 +1,247 @@
 # Corpus retrieval
 
-The default retriever builds a local SQLite index from OpenSCENARIO and OpenDRIVE XML. It keeps source paths, structured metadata, compact XML excerpts, and JSON documents so generated work can cite and inspect its examples. The database lives at `STUDIO_DATA/index.sqlite`.
+## How RAG works
+
+Retrieval-augmented generation (RAG) gives the language model relevant
+examples when it handles a new request. For example, a brief that says
+“a vehicle merges in front of Ego from the right” can retrieve a scenario
+indexed as a right-side cut-in.
+
+1. **Index.** Scenario Studio reads your OpenSCENARIO and OpenDRIVE files,
+   extracts searchable descriptions and structure, and stores them in
+   `STUDIO_DATA/index.sqlite` (normally `.studio/index.sqlite`).
+2. **Retrieve.** When a brief arrives, the retriever ranks scenario examples
+   and looks for a compatible road. It prefers a resolved map reference
+   from the highest-ranked scenario when that map is compatible.
+3. **Generate.** The agent supplies the brief and compact reference excerpts
+   to the model. The same index can serve later requests without retraining
+   the model. Validation and simulation still check the generated result.
+
+The default backend combines SQLite FTS5 keyword search (BM25), normalized
+1024-bucket hashed term vectors, vocabulary aliases, and scenario/map
+compatibility. The vectors represent terms, so clear English descriptions
+and concrete maneuver vocabulary improve discoverability. The default CLI
+search returns up to three scenarios and one map. The agent requests up to
+one scenario and one map for model context.
+
+## What is an example card?
+
+An **example card** is a structured summary of one indexed reference. A
+scenario card identifies the source, participants, start conditions,
+maneuvers, and triggers. A map card summarizes road geometry and junctions.
+The indexer extracts what it can from XML. You can handwrite additional
+context in a YAML file beside the XML. This file is called a **sidecar**
+because it shares the XML filename and adds a suffix.
+
+> [!IMPORTANT]
+> The built-in importer starts from `.xosc` and `.xodr` files. A YAML card
+> or plain-text description on its own does not create an indexed
+> scenario. For a manually curated library, provide your own XML and
+> write each sidecar by hand. The same CLI used for the bundled corpora
+> imports your files. No changes to Python code or to the bundled
+> corpora are required.
+
+Keep three identifiers distinct:
+
+| Identifier | Example | Used for |
+| --- | --- | --- |
+| Source name | `my-lab` | Selects the group replaced when you re-index |
+| Document ID | `my-lab/highway/right-cut-in/right-cut-in.xosc` | Finds the full indexed document with `scenario-studio document` |
+| Card ID | `LAB-RIGHT-CUT-IN-001` | Human-assigned label inside the card |
 
 ## Index a corpus
 
-Index `.xosc` and `.xodr` files from a directory with a stable source name:
+Start with the [runnable corpus example](examples/README.md) to import a
+scenario, its map, and a handwritten card into a temporary index. The steps
+below show how to organize and maintain your own library.
 
-```bash
-scenario-studio index /path/to/corpus --source my-lab
-scenario-studio search "a lead vehicle brakes on a highway"
-```
+### 1. Prepare your scenario and map files
 
-Indexing replaces the existing rows for that source in a transaction. Re-run it after adding, changing, or deleting files. Other source names are left intact. The corpus must contain XML that the indexer can parse; executable scenario records exclude unresolved catalogs and parameter distributions.
+Run bootstrap and activate the environment using the
+[installation guide](../../docs/install.md). Run the following commands
+from the repository root, using the same `STUDIO_DATA` as your web server
+or generation CLI. A container deployment has its own data volume.
 
-### Optional sidecars
+Choose a directory containing only the collection you want to maintain
+under one source name. Start with one scenario and its road, then add
+more scenarios once the first one retrieves correctly. Keep the
+scenario's `RoadNetwork/LogicFile@filepath` relative to the scenario XML
+and preserve that layout when copying the library.
 
-Use a `.yaml` sidecar for structured example-card fields and a `.txt` sidecar for additional search terms. Append the suffix to the full XML filename:
+For example, put the following files under `~/my-scenario-library`.
+Here, `right-cut-in.xosc` refers to `road.xodr` in the same directory.
 
 ```text
-merge.xosc
-merge.xosc.yaml
-merge.xosc.txt
+my-scenario-library/
+└── highway/
+    └── right-cut-in/
+        ├── right-cut-in.xosc
+        ├── right-cut-in.xosc.yaml
+        ├── right-cut-in.xosc.txt
+        └── road.xodr
 ```
 
-The YAML sidecar supports `id`, `source`, `standard`, `search_text`, `actor`, `initial_relation`, `target`, `trigger_meaning`, `example_parameters`, `symbols`, `verified_on`, and `evidence`. For example:
-
-```yaml
-id: EX-017
-standard: OpenSCENARIO XML 1.3
-source: examples/merge.xosc
-search_text: highway cut-in from the right
-actor: Lead
-initial_relation: Ahead of Ego in the adjacent right lane
-target: Ego's lane
-trigger_meaning: Start merging when the longitudinal separation drops below the threshold
-example_parameters:
-  gap_m: 20
-  lead_speed_kmh: 90
-symbols:
-  - LaneChangeAction
-  - RelativeTargetLane
-  - RelativeDistanceCondition
-```
-
-The indexed filename and XML header remain authoritative for source path and standard version; sidecar values are contributor-supplied descriptions. `verified_on` and `evidence` must either both be present or both be absent. The index labels such claims as contributor-reported; it does not fetch evidence or certify a scenario. Keep any imported corpus's license and attribution with the source files.
-
-### What gets indexed
-
-Cards summarize participants, initial conditions, parameter declarations, events, triggers, maneuver symbols, and map geometry. Scenario documents include metadata such as referenced roads and parameter variations. Map profiles summarize road geometry, junctions, lane counts, and available speed limits. The `scenario_index` and `map_index` SQLite views expose the JSON document and its vector.
-
-Inspect a complete indexed document using its `doc_id`:
+The two sidecars are optional. Indexing the XML alone already produces
+automatically extracted cards. Keep licenses and attribution with files
+you import or share. For a runnable example in the standalone profile,
+check the pair before indexing. That profile expects the road reference
+`road.xodr` and has additional rules for external assets.
 
 ```bash
-scenario-studio document DOC_ID
+case_dir="$HOME/my-scenario-library/highway/right-cut-in"
+scenario-studio validate "$case_dir/right-cut-in.xosc" "$case_dir/road.xodr"
 ```
 
-The indexed `doc_id` combines the repository identifier and relative file path. A sidecar `id` labels the example card.
+Indexing is a retrieval operation. A successful import establishes that the
+indexer could read the source files. Use the validator and simulator
+separately to check syntax, profile rules, and observed behavior.
 
-## Ranking
+### 2. Write an example card by hand
 
-Search combines:
+Open the scenario XML. Check the actor name in `Entities`, its start
+position and speed in `Storyboard/Init`, and the action and trigger under
+the relevant event. Write descriptions that match those values. Units
+belong in parameter keys or in the description.
 
-- deterministic, normalized 1024-bucket hashed term vectors;
-- SQLite FTS5 with BM25 ranking;
-- curated term aliases for common language and protocol terminology; and
-- scenario/map compatibility and explicit road references.
+For a car named `Traffic1` that starts 100 m ahead in the right lane
+and begins moving into Ego's lane after 5 seconds at 92 km/h, create
+`right-cut-in.xosc.yaml` next to `right-cut-in.xosc`:
 
-These are lexical features, not learned dense embeddings. The default search returns up to three scenario examples and one compatible map. The default agent requests up to one scenario and one compatible map for model context.
+```yaml
+id: LAB-RIGHT-CUT-IN-001
+standard: OpenSCENARIO XML 1.2
+source: highway/right-cut-in/right-cut-in.xosc
+search_text: "Highway right-side cut-in. An adjacent car merges in front of Ego."
+actor: Traffic1
+initial_relation: "100 m ahead of Ego in the adjacent right lane at 92 km/h."
+target: "Ego's middle lane."
+trigger_meaning: "Begin the lane change after 5 s of simulation time."
+example_parameters:
+  initial_gap_m: 100
+  traffic_speed_kmh: 92
+  lane_change_trigger_s: 5
+symbols:
+  - LaneChangeAction
+  - AbsoluteTargetLane
+  - SimulationTimeCondition
+```
 
-## Verify a corpus contribution
+Use this as a pattern and adapt the values to your files. Start with
+`search_text` and add fields that help explain the example. The full
+supported field list is below.
 
-Run `search` with a brief using natural-language terms and another using the
-protocol terminology. Inspect the returned `source`, `path`, card, and road
-match. For runnable examples, validate the XML pair and simulate it against
-the claimed behavior. Record the simulator version and evidence only when
-you have them. [CLI reference](../../docs/cli.md)
+| Field | What to write |
+| --- | --- |
+| `id` | A stable label for the card in your collection |
+| `source`, `standard` | Optional declared provenance and version. The indexed path and XML header remain authoritative. |
+| `search_text` | A short English description that pairs natural phrasing with domain terms |
+| `actor` | The actor responsible for the maneuver, ideally using the XML entity name |
+| `initial_relation` | How that actor starts relative to Ego, the road, or another actor |
+| `target` | The intended lane, position, speed, or other relevant end state |
+| `trigger_meaning` | When the event starts, expressed in plain English |
+| `example_parameters` | A mapping of names to numbers or strings that describe the example |
+| `symbols` | Relevant OpenSCENARIO element names as a YAML list |
+| `verified_on`, `evidence` | Optional simulator/version description and evidence reference. Set both together or omit both. |
+
+Handwritten parameters annotate the reference and can override values in
+its card metadata. They do not update the actual XML. Verification claims
+are stored as contributor-reported. The indexer does not fetch or verify
+the cited evidence.
+
+### 3. Add optional search terms
+
+Create `right-cut-in.xosc.txt` if users may describe the same maneuver
+using additional words or protocol terms. One phrase per line makes the
+file easy to review.
+
+```text
+right side merge in front of ego
+adjacent car changes into ego lane
+right lane cut-in on a motorway
+```
+
+Use the full filename as the prefix for both sidecars. A file named
+`right-cut-in.yaml` would not annotate `right-cut-in.xosc`. The same
+suffix convention applies when annotating a map, such as `road.xodr.yaml`.
+The importer derives lane counts, geometry, and junction metadata from
+the map itself. Use `road.xodr.txt` to add searchable names or terms for
+the map. Edit the OpenDRIVE file if the road geometry needs to change.
+
+### 4. Import into the existing index
+
+Choose a stable source name you own, such as `my-lab`. Avoid the stock
+source names `alks` and `ncap`, since the indexer replaces every existing
+row for the supplied source name in one transaction. Other source names
+are preserved.
+
+```bash
+scenario-studio index "$HOME/my-scenario-library" --source my-lab
+```
+
+The command prints the number of indexed XML documents. For the example
+above, expect two: one scenario and one map. Sidecars enrich those
+documents and do not count as separate imported records. The importer
+walks the directory recursively. OpenSCENARIO catalogs and parameter
+distributions whose base scenarios cannot be resolved are skipped as
+scenario records.
+
+### 5. Verify the card and linked road
+
+Search using both ordinary words and the technical maneuver name:
+
+```bash
+scenario-studio search "a car merges in front of Ego from the right"
+scenario-studio search "right-side highway cut-in"
+```
+
+In the JSON results, look for `source: my-lab` and the relative XML
+`path`. Inspect the scenario's `card.id`, `card.search_text`, and
+`card.resolved_roads`. Check the returned road hit as well. If a
+different library has a closer match, try a query with details unique to
+your case. A contributed example competes with the rest of the corpus
+for rank.
+
+Use `document` for the indexed document metadata and scenario template.
+For this source, the document ID is the source name followed by the
+path relative to the library directory:
+
+```bash
+scenario-studio document my-lab/highway/right-cut-in/right-cut-in.xosc
+```
+
+A sidecar `id` labels the card. The XML filename, source name, and source
+mapping determine the indexed document ID. The `scenario_index` and
+`map_index` SQLite views expose the JSON documents and vectors.
+
+For an executable reference, run the pair independently and verify the
+recorded behavior:
+
+```bash
+scenario-studio simulate "$case_dir/right-cut-in.xosc" "$case_dir/road.xodr" \
+  --prompt "A car in the right lane cuts in ahead of Ego after 5 seconds"
+```
+
+Generate a similar scene in the web workspace if you want to verify what
+context reached the model. Expand **Model messages** in the result and
+inspect the retrieved example. If the stock sources outrank your card,
+refine the search wording or add a concise phrase that describes the
+actual differentiating behavior.
+
+### 6. Maintain or expand the library
+
+Add more XML pairs and sidecars under the same library root. After
+editing a card or XML file, or removing a case, run the same `index`
+command on the **whole library**. Indexing a single subdirectory with
+the same source name replaces the rest of that source. Use different
+source names when collections need independent update cycles.
+
+| Symptom | What to check |
+| --- | --- |
+| Zero documents imported | The directory must contain readable XML. A YAML file by itself cannot create a hit. For a scenario, check for a storyboard or a resolvable base scenario. |
+| Sidecar text is missing | Confirm the full filename, such as `right-cut-in.xosc.yaml`, and re-index the source. |
+| Indexing rejects a sidecar | Check YAML indentation, field names, value types, and whether both verification fields are supplied. |
+| The linked road is missing or another road ranks higher | Check the scenario's `LogicFile` path, that the road was indexed under the same source, and that it meets the scenario's map requirements. |
+| The CLI finds it but the web app does not | Check that both use the same `STUDIO_DATA` and backend. |
 
 ## Add a retrieval backend
 

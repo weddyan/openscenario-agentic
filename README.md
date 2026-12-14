@@ -5,6 +5,12 @@ Scenario Studio turns a natural-language driving brief into OpenSCENARIO and Ope
 > [!NOTE]
 > The standalone profile accepts OpenSCENARIO XML 1.2 or 1.3 and OpenDRIVE 1.7. Results support scenario authoring and review. Certification, regulatory conformance, and real-vehicle safety require independent assessment.
 
+## Demo
+
+The demo starts with a plain-English brief for a six-lane highway with Ego, a bus, and a truck. The web workspace shows validation progress and lets you inspect the generated XML before opening the scene in esmini.
+
+![Scenario Studio validates and previews a highway scenario with a bus and a truck](docs/demo-run.gif)
+
 ## Architecture and workflow
 
 ![Closed-loop scenario generation and evidence review](docs/rag-openscenario-workflow.svg)

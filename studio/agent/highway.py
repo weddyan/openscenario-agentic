@@ -18,9 +18,30 @@ class Highway(BaseModel, extra="forbid"):
     traffic_type: Literal["car", "bus", "truck"] = "car"
 
 
-class LeadBraking(Highway):
-    behavior: Literal["lead_braking"] = "lead_braking"
-    lanes_per_direction: int = Field(default=2, ge=2, le=8)
+class Action(BaseModel, extra="forbid"):
+    at_s: float = Field(default=0, ge=0, le=90)
+    within_m: float | None = Field(default=None, gt=0, le=1000)
+    relative_to: str = "Ego"
+    duration_s: float = Field(default=3, gt=0, le=30)
+    speed_kmh: float | None = Field(default=None, ge=0, le=250)
+    lane: int | None = Field(default=None, ge=1, le=8)
+
+
+class Vehicle(BaseModel, extra="forbid", validate_assignment=True):
+    kind: Literal["car", "bus", "truck"] = "car"
+    lane: int = Field(ge=1, le=8)
+    gap_m: float = Field(ge=-1000, le=1000)
+    speed_kmh: float = Field(ge=0, le=250)
+    actions: list[Action] = Field(default_factory=list, max_length=12)
+
+
+class Scene(BaseModel, extra="forbid"):
+    needs_full_xml: bool = False
+    lanes: int = Field(ge=1, le=8)
+    ego_lane: int = Field(ge=1, le=8)
+    ego_kmh: float = Field(ge=0, le=250)
+    ego_actions: list[Action] = Field(default_factory=list, max_length=12)
+    traffic: list[Vehicle] = Field(max_length=16)
 
 
 def add(parent, tag, **attrs):
@@ -43,24 +64,54 @@ def trigger(parent, name, t):
     group = add(add(parent, name), "ConditionGroup")
     cond = add(group, "Condition", name=name, delay=0, conditionEdge="none")
     add(add(cond, "ByValueCondition"), "SimulationTimeCondition", value=t, rule="greaterThan")
+    return group
 
 
-def render(spec: Highway):
-    if spec.behavior in ("cut_in", "lead_braking") and spec.lanes_per_direction < 2:
-        raise ValueError("This maneuver requires adjacent lanes")
-    duration = spec.start_s + 8
+def proximity(group, actor, action):
+    if actor == action.relative_to:
+        raise ValueError("A proximity condition needs two different entities")
+    condition = add(group, "Condition", name="Proximity", delay=0, conditionEdge="none")
+    by = add(condition, "ByEntityCondition")
+    entities = add(by, "TriggeringEntities", triggeringEntitiesRule="any")
+    add(entities, "EntityRef", entityRef=actor)
+    add(
+        add(by, "EntityCondition"),
+        "RelativeDistanceCondition",
+        entityRef=action.relative_to,
+        relativeDistanceType="longitudinal",
+        coordinateSystem="road",
+        freespace="false",
+        rule="lessThan",
+        value=action.within_m,
+    )
+
+
+def render_scene(plan: Scene):
+    ego = Vehicle(lane=plan.ego_lane, gap_m=0, speed_kmh=plan.ego_kmh, actions=plan.ego_actions)
+    vehicles = [ego, *plan.traffic]
+    actions = [a for v in vehicles for a in v.actions]
+    if any(v.lane > plan.lanes for v in vehicles) or any(
+        a.lane and a.lane > plan.lanes for a in actions
+    ):
+        raise ValueError("Lane numbers must be between 1 (leftmost) and the number of lanes")
+    if any(a.lane is None and a.speed_kmh is None for a in actions):
+        raise ValueError("Each timed action needs a speed or lane target")
+    duration = (
+        max((a.at_s + a.duration_s + (30 if a.within_m else 0) for a in actions), default=5) + 5
+    )
+    origin = 10 - min(v.gap_m for v in vehicles)
     road = Element("OpenDRIVE")
     add(road, "header", revMajor=1, revMinor=7)
-    length = max(spec.ego_kmh, spec.traffic_kmh) / 3.6 * duration + spec.gap_m + 200
+    length = origin + max(v.gap_m for v in vehicles) + 250 / 3.6 * duration + 200
     segment = add(road, "road", name="Highway", length=length, id=1, junction=-1)
     add(segment, "type", s=0, type="motorway")
     geom = add(add(segment, "planView"), "geometry", s=0, x=0, y=0, hdg=0, length=length)
     add(geom, "line")
     section = add(add(segment, "lanes"), "laneSection", s=0)
     for name, ids in [
-        ("left", range(spec.lanes_per_direction, 0, -1)),
+        ("left", range(plan.lanes, 0, -1)),
         ("center", [0]),
-        ("right", range(-1, -spec.lanes_per_direction - 1, -1)),
+        ("right", range(-1, -plan.lanes - 1, -1)),
     ]:
         side = add(section, name)
         for i in ids:
@@ -83,7 +134,7 @@ def render(spec: Highway):
         revMajor=1,
         revMinor=2,
         date="2026-01-01T00:00:00",
-        description=spec.behavior,
+        description="Generated road scenario",
         author="Scenario Studio",
     )
     add(root, "CatalogLocations")
@@ -91,23 +142,9 @@ def render(spec: Highway):
     entities = add(root, "Entities")
     board = add(root, "Storyboard")
     init = add(add(board, "Init"), "Actions")
-    ego_lane = -min(2, spec.lanes_per_direction)
-    if spec.behavior == "cut_in" and spec.side == "right":
-        ego_lane = -min(2, spec.lanes_per_direction - 1)
-    traffic_lane = ego_lane + (
-        (-1 if spec.side == "right" else 1) if spec.behavior == "cut_in" else 0
-    )
-    actors = [("Ego", "car", ego_lane, 10, spec.ego_kmh)]
-    if spec.behavior == "lead_braking":
-        leads = [("LeftLead", -1), ("RightLead", -2)]
-        braking_actor = "LeftLead" if spec.side == "left" else "RightLead"
-        for name, lane in leads:
-            actors.append((name, "car", lane, 10 + spec.gap_m, spec.traffic_kmh))
-    elif spec.behavior != "free_drive":
-        actors.append(
-            ("Traffic", spec.traffic_type, traffic_lane, 10 + spec.gap_m, spec.traffic_kmh)
-        )
-    for name, kind, lane, s, kmh in actors:
+    for index, v in enumerate(vehicles):
+        name = "Ego" if index == 0 else f"Traffic{index}"
+        kind, lane, s, kmh = v.kind, -v.lane, origin + v.gap_m, v.speed_kmh
         vehicle = add(
             add(entities, "ScenarioObject", name=name), "Vehicle", name=name, vehicleCategory=kind
         )
@@ -138,35 +175,90 @@ def render(spec: Highway):
         add(pos, "LanePosition", roadId=1, laneId=lane, s=s, offset=0)
         speed(private, kmh)
     act = add(add(board, "Story", name="Highway"), "Act", name="Drive")
-    group = add(act, "ManeuverGroup", name="TrafficBehavior", maximumExecutionCount=1)
-    add(
-        add(group, "Actors", selectTriggeringEntities="false"),
-        "EntityRef",
-        entityRef=braking_actor if spec.behavior == "lead_braking" else actors[-1][0],
-    )
-    event = add(add(group, "Maneuver", name="Drive"), "Event", name="Motion", priority="overwrite")
-    if spec.behavior == "cut_in":
-        lateral = add(add(add(event, "Action", name="Merge"), "PrivateAction"), "LateralAction")
-        change = add(lateral, "LaneChangeAction")
-        add(
-            change,
-            "LaneChangeActionDynamics",
-            dynamicsShape="sinusoidal",
-            value=3,
-            dynamicsDimension="time",
+    scheduled = [(index, action) for index, v in enumerate(vehicles) for action in v.actions]
+    if not scheduled:
+        scheduled = [(0, Action(at_s=0, speed_kmh=plan.ego_kmh))]
+    for number, (index, action) in enumerate(scheduled):
+        name = "Ego" if index == 0 else f"Traffic{index}"
+        group = add(act, "ManeuverGroup", name=f"Group{number}", maximumExecutionCount=1)
+        add(add(group, "Actors", selectTriggeringEntities="false"), "EntityRef", entityRef=name)
+        event = add(
+            add(group, "Maneuver", name=f"Maneuver{number}"),
+            "Event",
+            name=f"Event{number}",
+            priority="overwrite",
         )
-        add(add(change, "LaneChangeTarget"), "AbsoluteTargetLane", value=ego_lane)
-    target = (
-        spec.ego_kmh
-        if spec.behavior == "free_drive"
-        else max(0, spec.traffic_kmh - spec.slowdown_kmh)
-    )
-    if spec.behavior == "lead_braking":
-        # A linear ramp from cruising speed to rest at 7 m/s².
-        speed(add(event, "Action", name="EmergencyBrake"), 0, spec.traffic_kmh / 3.6 / 7)
-    else:
-        speed(add(event, "Action", name="SetSpeed"), target, 3)
-    trigger(event, "StartTrigger", spec.start_s)
+        if action.speed_kmh is not None:
+            speed(add(event, "Action", name=f"Speed{number}"), action.speed_kmh, action.duration_s)
+        if action.lane is not None:
+            lateral = add(
+                add(add(event, "Action", name=f"Lane{number}"), "PrivateAction"), "LateralAction"
+            )
+            change = add(lateral, "LaneChangeAction")
+            add(
+                change,
+                "LaneChangeActionDynamics",
+                dynamicsShape="sinusoidal",
+                value=action.duration_s,
+                dynamicsDimension="time",
+            )
+            add(add(change, "LaneChangeTarget"), "AbsoluteTargetLane", value=-action.lane)
+        conditions = trigger(event, "StartTrigger", action.at_s)
+        if action.within_m is not None:
+            proximity(conditions, name, action)
     trigger(act, "StartTrigger", 0)
     trigger(board, "StopTrigger", duration)
     return tuple(tostring(doc, encoding="unicode", pretty_print=True) for doc in (root, road))
+
+
+def render(spec: Highway):
+    """Compatibility adapter for callers of the original single-maneuver API."""
+    ego_lane = min(2, spec.lanes_per_direction)
+    traffic = []
+    if spec.behavior != "free_drive":
+        lane = ego_lane
+        target_lane = None
+        if spec.behavior == "cut_in":
+            if spec.side == "right":
+                ego_lane = min(2, spec.lanes_per_direction - 1)
+            lane = ego_lane + (1 if spec.side == "right" else -1)
+            target_lane = ego_lane
+        action = Action(
+            at_s=spec.start_s,
+            speed_kmh=max(0, spec.traffic_kmh - spec.slowdown_kmh),
+            lane=target_lane,
+        )
+        if spec.behavior == "lead_braking":
+            for lane in (1, 2):
+                brakes = lane == (1 if spec.side == "left" else 2)
+                traffic.append(
+                    Vehicle(
+                        lane=lane,
+                        gap_m=spec.gap_m,
+                        speed_kmh=spec.traffic_kmh,
+                        actions=[
+                            Action(
+                                at_s=spec.start_s,
+                                speed_kmh=0,
+                                duration_s=spec.traffic_kmh / 3.6 / 7,
+                            )
+                        ]
+                        if brakes
+                        else [],
+                    )
+                )
+        else:
+            traffic.append(
+                Vehicle(
+                    kind=spec.traffic_type,
+                    lane=lane,
+                    gap_m=spec.gap_m,
+                    speed_kmh=spec.traffic_kmh,
+                    actions=[action],
+                )
+            )
+    return render_scene(
+        Scene(
+            lanes=spec.lanes_per_direction, ego_lane=ego_lane, ego_kmh=spec.ego_kmh, traffic=traffic
+        )
+    )

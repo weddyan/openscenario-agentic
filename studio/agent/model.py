@@ -8,14 +8,6 @@ from pydantic import BaseModel, Field
 
 from studio.settings import BASE_URL, MODEL
 
-from .highway import Highway
-
-
-class Draft(BaseModel, extra="forbid"):
-    highway: Highway | None = None
-    xosc: str | None = None
-    xodr: str | None = None
-
 
 class XmlPair(BaseModel, extra="forbid"):
     xosc: str = Field(min_length=1)
@@ -47,7 +39,11 @@ def ask(instruction, payload, output):
             "model": MODEL,
             "messages": messages,
             "temperature": 0,
-            "max_tokens": 8192 if output is XmlPair else 512,
+            "max_tokens": 8192
+            if output is XmlPair
+            else 2048
+            if output.__name__ == "Scene"
+            else 512,
             "response_format": (
                 {"type": "json_object"}
                 if os.getenv("STUDIO_JSON_MODE") == "object"

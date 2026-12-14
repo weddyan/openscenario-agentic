@@ -5,24 +5,26 @@ import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from studio.agent import generate, new_run
+from studio.agent.options import Options
 from studio.settings import DATA
 from studio.simulation import simulator
 
 app = FastAPI(title="Scenario Studio")
 pool = ThreadPoolExecutor(max_workers=1)
+worker_id = uuid4().hex
 capacity = threading.BoundedSemaphore(5)
 
 
 class RequestBody(BaseModel):
+    options: Options = Field(default_factory=Options)
     prompt: str = Field(min_length=1, max_length=8000)
-    threshold: int = Field(default=80, ge=0, le=99)
 
 
 def run_path(run_id: UUID):
@@ -32,12 +34,92 @@ def run_path(run_id: UUID):
     return path
 
 
-def ready(run_id):
+XML_FILES = {"scenario.xosc", "road.xodr"}
+
+
+def result(run_id):
     path = run_path(run_id)
-    status = json.loads((path / "status.json").read_text())
-    if status["stage"] != "complete":
-        raise HTTPException(409, "Run has not passed validation")
-    return path / str(status["attempt"])
+    state = json.loads((path / "status.json").read_text())
+    interrupted = state.get("worker_id") not in (None, worker_id) and state["stage"] not in (
+        "failed",
+        "complete",
+    )
+    if interrupted:
+        state["stage"] = "failed"
+    complete = state["stage"] == "complete"
+    legacy_recording = state["stage"] == "failed" and any(
+        e.get("attempt") == state.get("attempt") and e["stage"] == "assess"
+        for e in state.get("events", [])
+    )
+    attempt = state.get("selected_attempt", state.get("attempt"))
+    directory = (
+        path / str(attempt) if attempt and state["stage"] in ("failed", "complete") else None
+    )
+    files = sorted(n for n in XML_FILES if directory and (directory / n).is_file())
+    replayable = bool(
+        directory
+        and state.get("replayable", complete or legacy_recording)
+        and all((directory / f).is_file() for f in ("road.xodr", "replay.dat", "trace.osi"))
+    )
+    if replayable:
+        files += ["trace.osi", "replay.dat"]
+    outcome = state.get("outcome", "matched" if complete else "review" if replayable else "failed")
+    grade = state.get("grade") or {}
+    score = grade.get("score")
+    confidence = (
+        "Unrated"
+        if score is None
+        else "High"
+        if score >= 80 and not state.get("failures")
+        else "Moderate"
+        if score >= 55
+        else "Low"
+    )
+    summary = None
+    if replayable:
+        summary = "Schema and simulation checks passed. "
+        summary += (
+            "Open the recording to confirm the maneuvers."
+            if outcome == "matched"
+            else "Check the recording against your description."
+        )
+    if replayable and state.get("failures"):
+        summary = "Visual review recommended. " + state["failures"][0]
+    if state["stage"] == "failed" and not replayable:
+        summary = (
+            "Simulation did not finish. Inspect the draft XML or revise your brief."
+            if files
+            else "No files were generated. Check the model connection and try again."
+        )
+    if interrupted:
+        summary = "The worker restarted during this run. Review any saved files or generate again."
+    measured = state.get("evidence") or {}
+    sections = measured.get("road_sections", [])
+    actors = measured.get("observed_actors", [])
+    phase = next(
+        (
+            e["stage"]
+            for e in reversed(state.get("events", []))
+            if e["stage"] in ("generate", "validate", "simulate", "assess")
+        ),
+        "generate",
+    )
+    return directory, dict(
+        phase=phase,
+        actors=actors,
+        lanes=sections[0]["right"] if actors and sections else 0,
+        id=state["id"],
+        prompt=state["prompt"],
+        stage=state["stage"],
+        outcome=outcome,
+        confidence=confidence,
+        summary=summary,
+        files=files,
+        options=state.get("options", {}),
+        sizes={name: (directory / name).stat().st_size for name in files},
+        versions=state.get("versions", {}),
+        replayable=replayable,
+    )
 
 
 @app.post("/api/runs", status_code=202)
@@ -47,7 +129,7 @@ def submit(body: RequestBody):
     if not capacity.acquire(blocking=False):
         raise HTTPException(429, "Worker queue is full")
     try:
-        run = new_run(body.prompt, body.threshold)
+        run = new_run(body.prompt, options=body.options, worker_id=worker_id)
         pool.submit(generate, run).add_done_callback(lambda future: capacity.release())
         return {"id": run.name}
     except Exception:
@@ -57,19 +139,39 @@ def submit(body: RequestBody):
 
 @app.get("/api/runs/{run_id}")
 def status(run_id: UUID):
-    return json.loads((run_path(run_id) / "status.json").read_text())
+    return result(run_id)[1]
+
+
+@app.get("/api/runs/{run_id}/evidence")
+def evidence(run_id: UUID):
+    state = json.loads((run_path(run_id) / "status.json").read_text())
+    return {
+        "evidence": state.get("evidence"),
+        "grade": state.get("grade"),
+        "failures": state.get("failures", []),
+    }
 
 
 @app.get("/api/runs/{run_id}/files/{name}")
 def artifact(run_id: UUID, name: str):
-    if name not in {"scenario.xosc", "road.xodr", "replay.dat", "trace.osi"}:
+    if name not in XML_FILES | {"replay.dat", "trace.osi"}:
         raise HTTPException(404)
-    return FileResponse(ready(run_id) / name, filename=name)
+    directory, view = result(run_id)
+    if name not in view["files"]:
+        raise HTTPException(409, "Artifact is unavailable")
+    return FileResponse(
+        directory / name,
+        filename=name,
+        media_type="application/octet-stream",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
 
 
 @app.post("/api/runs/{run_id}/replay")
 def replay(run_id: UUID, request: Request):
-    directory = ready(run_id)
+    directory, view = result(run_id)
+    if not view["replayable"]:
+        raise HTTPException(409, "No runnable recording")
     if os.getenv("STUDIO_NATIVE_REPLAY") == "1":
         if request.client.host not in ("127.0.0.1", "::1") or request.headers.get("origin") not in (
             None,

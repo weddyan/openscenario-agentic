@@ -18,7 +18,11 @@ def run_trace(run_id: str, attempt: int, prompt: str) -> dict:
     scenario, road = [(directory / name).read_text() for name in ("scenario.xosc", "road.xodr")]
     validate(scenario, road)
     trace = simulator().run(directory, SIM_TIMEOUT)
-    return {"prompt": prompt, "evidence": analyze(trace, road)}
+    try:
+        evidence = analyze(trace, road)
+    except Exception as exc:
+        return {"prompt": prompt, "evidence": None, "analysis_error": str(exc)}
+    return {"prompt": prompt, "evidence": evidence}
 
 
 def serve(service):

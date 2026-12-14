@@ -1,4 +1,3 @@
-import json
 import struct
 import tempfile
 import unittest
@@ -7,10 +6,10 @@ from unittest.mock import patch
 
 from lxml.etree import DocumentInvalid, XMLSyntaxError
 
-from studio.agent import generate, new_run, requirements
+from studio.agent import generate, new_run, specificity_target
 from studio.agent.checks import Requirements, verify
 from studio.agent.highway import Highway, render
-from studio.agent.model import Draft, Grade
+from studio.agent.model import Grade, XmlPair
 from studio.retrieval import ingest, search, tokens
 from studio.simulation import Esmini
 from studio.simulation.analysis import analyze, frames
@@ -52,7 +51,10 @@ class ScenarioTests(unittest.TestCase):
         prompt = (
             Path(__file__).resolve().parents[1] / "examples/emergency-braking.txt"
         ).read_text()
-        req = requirements(prompt, [])
+        self.assertIn("emergency break", prompt)
+        req = Requirements(
+            behavior="lead_braking", braking_lead="left", vehicle_count=2, minimum_initial_kmh=80
+        )
         self.assertEqual(req.minimum_initial_kmh, 80)
         for side in ("left", "right"):
             directory = self.root / side
@@ -77,6 +79,92 @@ class ScenarioTests(unittest.TestCase):
         self.assertIn("brake", terms)
         self.assertIn("motorway", terms)
         self.assertTrue(all(term.isascii() for term in terms))
+
+    def test_proximity_and_independent_maneuvers(self):
+        from studio.agent.checks import verify_plan
+        from studio.agent.highway import Scene, render_scene
+        from studio.agent.options import Options, configure
+
+        plan = Scene(
+            lanes=3,
+            ego_lane=2,
+            ego_kmh=90,
+            traffic=[
+                dict(
+                    kind="car", lane=3, gap_m=60, speed_kmh=72, actions=[dict(within_m=35, lane=2)]
+                ),
+                dict(
+                    kind="bus",
+                    lane=1,
+                    gap_m=-30,
+                    speed_kmh=65,
+                    actions=[dict(at_s=2, speed_kmh=40), dict(at_s=8, speed_kmh=60)],
+                ),
+            ],
+        )
+        scenario, road = render_scene(plan)
+        scenario = configure(scenario, Options(weather="rain", version="1.3"), "", True)
+        self.assertIn('frictionScaleFactor="0.45"', scenario)
+        self.assertEqual(validate(scenario, road)["OpenSCENARIO"], "1.3")
+        (self.root / "scenario.xosc").write_text(scenario)
+        (self.root / "road.xodr").write_text(road)
+        evidence = analyze(Esmini().run(self.root), road)
+        self.assertEqual(verify_plan(plan, evidence)[0], [])
+        self.assertAlmostEqual(evidence["motion"]["actors"][0]["start_s"], 5, delta=1)
+        plan.traffic.reverse()
+        self.assertTrue(verify_plan(plan, evidence)[0])
+
+    def test_card_annotations_and_linked_map(self):
+        from studio.retrieval.cards import reference
+
+        db = self.root / "index.sqlite"
+        (self.root / "case.xosc").write_text(self.scenario)
+        (self.root / "road.xodr").write_text(self.road)
+        (self.root / "other.xodr").write_text(self.road)
+        sidecar = self.root / "case.xosc.yaml"
+        sidecar.write_text("id: EX-017\ntarget: Ego lane\nexample_parameters: {gap_m: 20}\n")
+        ingest(self.root, "test", db)
+        hit, road = search("other", db)
+        self.assertEqual(road["path"], "road.xodr")
+        card = reference(hit, "lane change")
+        self.assertIn("LaneChangeAction", card["symbols"])
+        self.assertIn("gap_m", card["parameters"])
+        self.assertEqual(card["verification"], "unverified")
+        sidecar.write_text("verified_on: demo")
+        with self.assertRaises(ValueError):
+            ingest(self.root, "test", db)
+        self.assertEqual(search("merge", db)[0]["card"]["id"], "EX-017")
+
+    def test_actor_identity_and_offsets_override_ambiguous_defaults(self):
+        from studio.agent.highway import Scene
+        from studio.agent.placement import braking_actor, explicit_gaps, named_counts, reconcile
+
+        brief = "A car is 27.5 m behind Ego. A bus starts 60 m ahead."
+        plan = Scene(
+            lanes=2,
+            ego_lane=1,
+            ego_kmh=60,
+            traffic=[dict(lane=2, gap_m=60, speed_kmh=80), dict(lane=1, gap_m=27.5, speed_kmh=60)],
+        )
+        reconcile(plan, explicit_gaps(brief), named_counts(brief))
+        self.assertEqual([(v.kind, v.gap_m) for v in plan.traffic], [("bus", 60), ("car", -27.5)])
+        self.assertEqual(braking_actor(plan, "The bus brakes hard."), "Traffic1")
+        self.assertFalse(plan.traffic[1].actions)
+        from studio.agent.placement import apply_speed_targets
+
+        apply_speed_targets(plan, "The car accelerates to 94 km/h after 6.5 seconds.")
+        self.assertEqual(plan.traffic[1].actions[0].at_s, 6.5)
+        self.assertEqual(plan.traffic[1].actions[0].speed_kmh, 94)
+        self.assertFalse(explicit_gaps("When a truck comes within 30 m ahead of Ego, stop."))
+        self.assertEqual(named_counts("Two passenger cars and one truck"), {"car": 2, "truck": 1})
+
+    def test_versioned_hints_include_open_ended_subjects(self):
+        from studio.validation import schema_hints
+
+        for version in ("1.2", "1.3"):
+            hints = schema_hints(version, {"pedestrian"}, ["RelativeDistanceCondition"])
+            self.assertIn("pedestrianCategory", hints["Pedestrian"]["required_attributes"])
+            self.assertIn("entityRef", hints["RelativeDistanceCondition"]["required_attributes"])
 
     def test_bad_trace(self):
         path = self.root / "broken.osi"
@@ -110,7 +198,7 @@ class ScenarioTests(unittest.TestCase):
 
     def test_ego_lane_change_is_not_a_traffic_cut_in(self):
         scenario = self.scenario.replace(
-            '<EntityRef entityRef="Traffic"/>', '<EntityRef entityRef="Ego"/>'
+            '<EntityRef entityRef="Traffic1"/>', '<EntityRef entityRef="Ego"/>'
         )
         scenario = scenario.replace(
             '<AbsoluteTargetLane value="-2"/>', '<AbsoluteTargetLane value="-3"/>'
@@ -124,53 +212,47 @@ class ScenarioTests(unittest.TestCase):
         self.assertFalse(actor["cut_in"])
         self.assertTrue(verify(Requirements(behavior="cut_in"), evidence))
 
-    def test_repair_and_strict_threshold(self):
-        grade80 = Grade(score=80, explanation="On boundary")
-        grade90 = Grade(score=90, explanation="Passed")
+    def test_failed_repair_preserves_runnable_attempt(self):
+        pair = XmlPair(xosc=self.scenario, xodr=self.road)
+        evidence = {"motion": {"actors": [], "vehicle_count_excluding_ego": 0}, "road_sections": []}
         with (
             patch("studio.agent.DATA", self.root),
-            patch("studio.agent.ATTEMPTS", 3),
+            patch("studio.agent.ATTEMPTS", 2),
             patch("studio.agent.search", return_value=[]),
-            patch("studio.agent.requirements", return_value=Requirements()),
             patch(
                 "studio.agent.ask",
-                side_effect=[
-                    Draft(xosc="bad", xodr="bad"),
-                    Draft(xosc=self.scenario, xodr=self.road),
-                    grade80,
-                    Draft(xosc=self.scenario, xodr=self.road),
-                    grade90,
-                ],
+                side_effect=[pair, Grade(score=15, explanation="Weak match"), pair],
             ),
             patch(
                 "studio.agent.tool",
-                side_effect=[ValueError("Invalid XML"), {}, {"evidence": {}}, {}, {"evidence": {}}],
+                side_effect=[{}, {"evidence": evidence}, ValueError("Invalid XML")],
             ),
-            patch("studio.agent.verify", return_value=[]),
         ):
-            run = new_run("test", 80)
-            result = generate(run)
-            self.assertEqual(result["stage"], "complete")
-            self.assertEqual(result["attempt"], 3)
-            self.assertEqual(json.loads((run / "status.json").read_text())["grade"]["score"], 90)
+            run = new_run("At a junction after 2 seconds, exactly 3 cars must stop.")
+            state = generate(run)
+            self.assertEqual(
+                (state["stage"], state["outcome"], state["selected_attempt"]),
+                ("complete", "review", 1),
+            )
+            self.assertTrue(state["replayable"])
 
-    def test_high_score_cannot_override_missing_maneuver(self):
+    def test_invalid_xml_is_a_draft(self):
+        pair = XmlPair(xosc="<broken", xodr=self.road)
         with (
             patch("studio.agent.DATA", self.root),
             patch("studio.agent.ATTEMPTS", 1),
             patch("studio.agent.search", return_value=[]),
-            patch("studio.agent.requirements", return_value=Requirements()),
-            patch(
-                "studio.agent.ask",
-                side_effect=[
-                    Draft(xosc=self.scenario, xodr=self.road),
-                    Grade(score=100, explanation="ok"),
-                ],
-            ),
-            patch("studio.agent.tool", side_effect=[{}, {"evidence": {}}]),
-            patch("studio.agent.verify", return_value=["cut_in"]),
+            patch("studio.agent.ask", return_value=pair),
+            patch("studio.agent.tool", side_effect=ValueError("Invalid XML")),
         ):
-            self.assertEqual(generate(new_run("merge", 80))["stage"], "failed")
+            state = generate(new_run("A junction"))
+            self.assertEqual(
+                (state["stage"], state["selected_attempt"], state["replayable"]),
+                ("failed", 1, False),
+            )
+        self.assertLess(
+            specificity_target("some traffic"), specificity_target("exactly 2 cars at 30 km/h")
+        )
 
 
 if __name__ == "__main__":

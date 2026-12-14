@@ -9,3 +9,5 @@ Register an Analyzer factory under scenario_studio.analyzers. observe(frame) rec
 Cut-in attribution compares consecutive lane assignments. A traffic vehicle must enter a lane occupied by Ego in both samples. Ego moving into the traffic vehicle's lane can produce a similar lateral-distance curve and is covered by a separate negative esmini integration test.
 
 For paired lead cars, the analyzer records initial lane assignments and the lateral offset in Ego coordinates. Positive lateral offset points left. Consecutive speed samples give deceleration in m/s². The lead-braking check requires at least 0.25 seconds at 5 m/s² or stronger deceleration by the requested lead.
+
+For composed scenes, tracks retain approximately five samples per second keyed by the entity name in OSI source references. The agent checks initial lane, signed gap, speed, proximity and action endpoints. Hard braking accumulates time above 5 m/s² of deceleration. Deceleration onset uses 0.3 m/s². Motion inference for bends, intersections and non-vehicle actors needs scenario-specific analyzers.

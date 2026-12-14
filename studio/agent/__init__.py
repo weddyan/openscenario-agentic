@@ -11,11 +11,21 @@ from uuid import uuid4
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-from studio.agent.checks import Requirements, verify
-from studio.agent.highway import Highway, LeadBraking, render
-from studio.agent.model import Draft, Grade, XmlPair, ask
-from studio.retrieval import search
+from studio.agent.checks import Requirements, verify, verify_plan
+from studio.agent.highway import Scene, render_scene
+from studio.agent.model import Grade, XmlPair, ask
+from studio.agent.options import Options, configure
+from studio.agent.placement import (
+    apply_speed_targets,
+    braking_actor,
+    explicit_gaps,
+    named_counts,
+    reconcile,
+)
+from studio.retrieval import search, xml_reference
+from studio.retrieval.cards import reference
 from studio.settings import ATTEMPTS, DATA
+from studio.validation import schema_hints
 
 
 async def call_service(service, name, args):
@@ -39,14 +49,21 @@ def tool(service, name, **args):
     return asyncio.run(call_service(service, name, args))
 
 
-def new_run(prompt, threshold):
-    if not 0 <= threshold <= 99 or not prompt.strip() or len(prompt) > 8000:
-        raise ValueError("Provide a description (1–8000 characters) and a threshold from 0 to 99")
+def new_run(prompt, threshold=None, *, options=None, worker_id=None):
+    if not prompt.strip() or len(prompt) > 8000:
+        raise ValueError("Provide a description of 1–8000 characters")
     run = DATA / "runs" / uuid4().hex
     run.mkdir(parents=True)
     save(
         run,
-        {"id": run.name, "prompt": prompt, "threshold": threshold, "stage": "queued", "events": []},
+        {
+            "id": run.name,
+            "worker_id": worker_id,
+            "prompt": prompt,
+            "stage": "queued",
+            "events": [],
+            "options": (options or Options()).model_dump(),
+        },
     )
     return run
 
@@ -57,152 +74,195 @@ def save(run, state):
     temp.replace(run / "status.json")
 
 
-def requirements(prompt, refs):
-    # Resolve explicit relationships before examples can bias the small local model.
-    words = prompt.lower()
-    pair = re.search(r"\b(two|2)\s+(cars|vehicles)\b", words)
-    braking_side = re.search(
-        r"\b(left|right)(?:[- ]hand)?(?:most)?\s+(?:lead\s+)?(?:car|vehicle)\b", words
+def specificity_target(prompt):
+    """Prioritize checking concrete quantities; exploratory briefs need less precision."""
+    quantities = len(re.findall(r"\b\d+(?:\.\d+)?\b", prompt))
+    constraints = len(
+        re.findall(r"\b(exactly|must|minimum|maximum|at least|after|before)\b", prompt, re.I)
     )
-    if (
-        pair
-        and braking_side
-        and re.search(r"emergency\s+br(?:ak(?:e|ing)|eak)", words)
-        and re.search(r"ahead|in front", words)
-        and re.search(r"different lanes?|separate lanes?", words)
-        and re.search(r"highway|motorway|freeway", words)
-    ):
-        floor = re.search(
-            r"(?:minimum|mininum|at least|no less than)(?:\s+(?:speed|of))*\s+(\d+(?:\.\d+)?)\s*(?:km/?h|kph)",
-            words,
-        )
-        return Requirements(
-            simple_highway=True,
-            behavior="lead_braking",
-            vehicle_count=2,
-            motorway=True,
-            braking_lead=braking_side[1],
-            minimum_initial_kmh=float(floor[1]) if floor else None,
-        )
-    req = ask(
-        "Extract only explicit test requirements from the request. Null for unknown. vehicle_count excludes Ego. "
-        "start_s means time the cut-in starts, gap_m is signed longitudinal lead. "
-        "Set simple_highway true only if a straight two-way road and at most one traffic vehicle "
-        "with the given behavior fully represent the request. Do not infer requirements from examples.",
-        {"request": prompt, "references": refs},
-        Requirements,
-    )
-    # Guard the common explicit maneuver against an omitted model constraint.
-    if re.search(r"\bcut[ -]?in\b|\bcutting (?:in|into)\b", prompt, re.I):
-        req.behavior = "cut_in"
-    if req.vehicle_count is not None and req.vehicle_count > 1:
-        req.simple_highway = False
-    return req
+    return min(85, 40 + 8 * quantities + 6 * constraints)
 
 
 def generate(run: Path):
     state = json.loads((run / "status.json").read_text())
+    prompt = state["prompt"]
+    options = Options.model_validate(state.get("options", {}))
+    best = None
+    draft_attempt = None
 
     def event(stage, message):
-        state["stage"] = stage
+        state.update(stage=stage)
         state["events"].append(
             {"stage": stage, "message": message, "attempt": state.get("attempt", 0)}
         )
         save(run, state)
 
     try:
-        prompt = state["prompt"]
-        event("retrieve", "Searching scenario and road libraries")
-        refs = search(prompt)
+        event("retrieve", "Finding relevant road and traffic examples")
+        refs = search(prompt, limit=1)
         state["references"] = [{k: r[k] for k in ("path", "source")} for r in refs]
-        context = {"request": prompt, "references": refs}
-        event("generate", "Extracting acceptance criteria")
-        req = requirements(prompt, refs)
-        state["requirements"] = context["requirements"] = req.model_dump(exclude_none=True)
+        context = {
+            "request": prompt,
+            "examples": [reference(r, prompt) for r in refs],
+        }
+        raw = options.mode == "xml" or bool(
+            re.search(
+                r"\b(intersection|junction|roundabout|pedestrian|crosswalk|curved)\b", prompt, re.I
+            )
+        )
+        requested_gaps = explicit_gaps(prompt)
+        context["explicit_signed_offsets_m"] = requested_gaps
+        counts = named_counts(prompt)
+        context["minimum_traffic_by_kind"] = counts
+        target = specificity_target(prompt)
         for attempt in range(1, max(1, min(ATTEMPTS, 20)) + 1):
             state["attempt"] = attempt
             directory = run / str(attempt)
             directory.mkdir()
             try:
-                event("generate", "Generating scenario and road")
-                if req.behavior == "lead_braking" and req.braking_lead:
-                    args = ask(
-                        "Choose concrete parameters for two lead cars on a highway. Both start ahead in "
-                        "distinct lanes. Set side to the braking lead's side. The speed floor applies before "
-                        "braking. For unspecified details choose a reasonable gap and braking time.",
+                event("generate", "Building the road and traffic")
+                braker = None
+                plan = None
+                if not raw:
+                    plan = ask(
+                        "Create a straight road plan for the original request. Each non-Ego vehicle gets "
+                        "one traffic entry (lanes may be shared), with signed gap_m from Ego (ahead positive, "
+                        "behind negative). Lane 1 is leftmost. Use 2 or 3 lanes unless the request needs more. "
+                        "actions=[] for steady cruising. A timed action changes only the specified "
+                        "speed_kmh or lane or both. Set within_m only for an explicit proximity trigger, "
+                        "relative_to Ego or Traffic1, Traffic2 etc. Do not copy vehicles or behaviors from examples. "
+                        "Resolve unspecified details plausibly. Set needs_full_xml=true only for behavior or "
+                        "geometry unrepresentable by this plan, e.g. opposing traffic or a custom trajectory.",
                         context,
-                        LeadBraking,
+                        Scene,
                     )
-                    args.side = req.braking_lead
-                    args.traffic_kmh = max(args.traffic_kmh, req.minimum_initial_kmh or 0)
-                    draft = Draft(highway=args)
-                    event(
-                        "generate",
-                        f"Two lead cars at {args.traffic_kmh:g} km/h, {args.gap_m:g} m ahead; "
-                        f"{args.side} lead brakes after {args.start_s:g} s",
+                    raw = plan.needs_full_xml
+                if raw:
+                    plan = None
+                    words = re.findall(
+                        r"[a-z]+", (prompt + " " + str(context.get("repair", ""))).lower()
                     )
-                elif req.simple_highway:
-                    args = ask(
-                        "Fill the straight-highway XML generator parameters from the user request. "
-                        "Use slowdown_kmh=8 for a slight slowdown. Speeds are km/h. "
-                        "Use the ego speed for an unspecified initial traffic speed.",
-                        context,
-                        Highway,
-                    )
-                    draft = Draft(highway=args)
-                else:
+                    symbols = [
+                        symbol for card in context["examples"] for symbol in card.get("symbols", [])
+                    ]
+                    context["xsd_types"] = schema_hints(options.version, set(words), symbols)
+                    context["xml_references"] = [xml_reference(r, prompt) for r in refs]
                     pair = ask(
-                        "Generate complete OpenSCENARIO 1.2 and OpenDRIVE 1.7 XML strings for the original "
-                        "request. Declare Ego first, inline every entity, reference road.xodr and include "
-                        "a finite StopTrigger. Retrieved examples provide syntax; preserve the requested "
-                        "actor count and behavior. Repair any reported validation errors.",
+                        f"Generate complete standalone OpenSCENARIO {options.version} and OpenDRIVE 1.7 XML. "
+                        "Use the full XML vocabulary for the requested topology, entities, triggers and actions. "
+                        "Declare Ego first, inline entities, road.xodr and finite StopTrigger. "
+                        "Omit controllers, scripts, external assets and catalogs. Use the XSD type hints. "
+                        "References are examples only. Address any XML or runtime error from the last attempt.",
                         context,
                         XmlPair,
                     )
-                    draft = Draft(xosc=pair.xosc, xodr=pair.xodr)
-                context["previous_draft"] = draft.model_dump(exclude_none=True)
-                xosc, xodr = render(draft.highway) if draft.highway else (draft.xosc, draft.xodr)
-                if not xosc or not xodr:
-                    raise ValueError("Missing XML pair")
+                    xosc, xodr = pair.xosc, pair.xodr
+                    context["previous_xml"] = pair.model_dump()
+                else:
+                    reconcile(plan, requested_gaps, counts)
+                    apply_speed_targets(plan, prompt)
+                    braker = braking_actor(plan, prompt)
+                    context["previous_plan"] = plan.model_dump(exclude_none=True)
+                    xosc, xodr = render_scene(plan)
                 for name, xml in [("scenario.xosc", xosc), ("road.xodr", xodr)]:
                     (directory / name).write_text(xml)
-                event("validate", "Checking XML, ASAM schemas and references")
-                state["versions"] = tool("validator", "validate", xosc=xosc, xodr=xodr)
-                event("simulate", "Recording OSI ground truth and replay")
+                draft_attempt = attempt
+                event("validate", "Checking the generated files")
+                xosc = configure(xosc, options, prompt, composed=plan is not None)
+                (directory / "scenario.xosc").write_text(xosc)
+                versions = tool("validator", "validate", xosc=xosc, xodr=xodr)
+                if versions.get("OpenSCENARIO", options.version) != options.version:
+                    raise ValueError("Use the requested OpenSCENARIO version")
+                event("simulate", "Running the simulation")
                 observation = tool(
                     "simulator", "run_trace", run_id=run.name, attempt=attempt, prompt=prompt
                 )
                 evidence = observation["evidence"]
-                event("assess", "Comparing observed motion with the request")
-                failures = verify(req, evidence)
+                # Preserve a runnable recording even if analysis or the grading provider fails.
+                candidate = dict(
+                    selected_attempt=attempt,
+                    evidence=evidence,
+                    versions=versions,
+                    grade=None,
+                    failures=[],
+                    outcome="review",
+                    replayable=True,
+                )
+                if best is None:
+                    best = candidate.copy()
+                event("assess", "Comparing observed traffic with your brief")
+                if evidence is None:
+                    state["diagnostic"] = observation.get("analysis_error")
+                    break
+                failures, actors = verify_plan(plan, evidence, requested_gaps) if plan else ([], [])
+                failures.extend(
+                    verify(
+                        Requirements(vehicle_count=len(plan.traffic) if plan else None), evidence
+                    )
+                )
+                if braker and not any(
+                    a["actor"] == braker and a["hard_braking_s"] >= 0.25
+                    for a in evidence["motion"]["actors"]
+                ):
+                    failures.append(f"{braker} did not brake hard as requested")
+                for kind, count in counts.items():
+                    observed = sum(kind in a["type"] for a in evidence["motion"]["actors"])
+                    if observed < count:
+                        failures.append(f"Expected {count} {kind} vehicle(s), observed {observed}")
+                evidence["motion"].pop("tracks", None)
+                evidence["observed_actors"] = actors
+                candidate["failures"] = failures
+                if best["selected_attempt"] == attempt:
+                    best = candidate.copy()
                 grade = ask(
-                    "Compare each explicit user requirement with measurements. Grade 95-100 when all are "
-                    "demonstrated within tolerance, 81-94 for minor uncertainty, 0-80 for material "
-                    "missing or contradictory evidence. Actor summaries describe non-ego traffic. Read the actual roles and maneuvers from evidence. "
-                    "start_s is observed onset; entered_s is the later lane boundary crossing. "
-                    "Timing tolerance is one second. A slight slowdown is a 1-15 km/h speed drop. "
-                    "Lead cars are ordered by initial_lateral_m: larger means further left. A minimum speed "
-                    "is a lower bound before braking. hard_braking_s measures time above 5 m/s² deceleration. "
-                    "Do not invent precision constraints or penalize facts the user never requested.",
-                    {
-                        "request": prompt,
-                        "criteria": state["requirements"],
-                        "observed": evidence,
-                        "deterministic_check_failures": failures,
-                    },
+                    "Rate how closely the independent observations match the original request. "
+                    "Return score and one short plain-English sentence. Allow reasonable choices where "
+                    "the user left details open. Read actor roles, speeds, signed positions and timed "
+                    "maneuvers carefully. Positive gap means ahead. Mention material mismatches.",
+                    {"request": prompt, "observed": evidence, "execution_discrepancies": failures},
                     Grade,
                 )
-                state.update(evidence=evidence, grade=grade.model_dump(), failures=failures)
-                if failures or grade.score <= state["threshold"]:
-                    raise ValueError(
-                        f"{failures}; score {grade.score}; {grade.explanation}; observed {evidence}"
-                    )
-                event("complete", "Accepted")
-                return state
+                candidate.update(grade=grade.model_dump(), failures=failures)
+                if not failures and grade.score >= target:
+                    candidate["outcome"] = "matched"
+                    best = candidate
+                    break
+                if best["grade"] is None or (len(failures), -grade.score) < (
+                    len(best["failures"]),
+                    -best["grade"]["score"],
+                ):
+                    best = candidate
+                if target <= 55 and not failures:
+                    break
+                context["repair"] = {
+                    "observed": actors,
+                    "issues": failures,
+                    "assessment": grade.explanation,
+                }
             except Exception as exc:
-                context["repair"] = str(exc)[:5000]
+                context["repair"] = str(exc)[:3000]
+                assessment_failed = state["stage"] == "assess"
                 event("repair", context["repair"])
-        raise ValueError("Repair budget exhausted: " + context["repair"])
+                if assessment_failed:
+                    break
+        if best:
+            state.update(best)
+            event("complete", "Simulation ready for review")
+        else:
+            state.update(selected_attempt=draft_attempt, outcome="failed", replayable=False)
+            event(
+                "failed",
+                "Simulation could not be completed. "
+                + (
+                    "Generated XML is available for inspection."
+                    if draft_attempt
+                    else "No files were generated."
+                ),
+            )
     except Exception as exc:
-        event("failed", str(exc)[:5000])
-        return state
+        state["diagnostic"] = str(exc)[:3000]
+        event(
+            "failed",
+            "Generation could not finish. Check the model and corpus configuration and try again.",
+        )
+    return state

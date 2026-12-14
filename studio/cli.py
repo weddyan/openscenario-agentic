@@ -10,6 +10,7 @@ def main():
     index = cmds.add_parser("index")
     index.add_argument("directory", type=Path)
     index.add_argument("--source", required=True)
+    cmds.add_parser("document").add_argument("doc_id")
     retrieve = cmds.add_parser("search")
     retrieve.add_argument("prompt")
     validate = cmds.add_parser("validate")
@@ -24,7 +25,11 @@ def main():
     analyze.add_argument("road", type=Path)
     generate = cmds.add_parser("generate")
     generate.add_argument("prompt")
-    generate.add_argument("--threshold", type=int, default=80)
+    generate.add_argument("--version", choices=["1.2", "1.3"], default="1.2")
+    generate.add_argument(
+        "--weather", choices=["auto", "day", "rain", "fog", "night"], default="auto"
+    )
+    generate.add_argument("--mode", choices=["auto", "xml"], default="auto")
     web = cmds.add_parser("web")
     web.add_argument("--host", default="127.0.0.1")
     web.add_argument("--port", type=int, default=8000)
@@ -48,6 +53,10 @@ def main():
         from studio.retrieval import ingest
 
         result = ingest(args.directory, args.source)
+    elif args.cmd == "document":
+        from studio.retrieval import indexed_document
+
+        result = indexed_document(args.doc_id)
     elif args.cmd == "search":
         from studio.retrieval import search
 
@@ -64,7 +73,7 @@ def main():
         from studio.agent import new_run
         from studio.mcp_server import run_trace
 
-        run = new_run(args.prompt, 80)
+        run = new_run(args.prompt)
         attempt = run / "1"
         attempt.mkdir()
         (attempt / "scenario.xosc").write_bytes(args.scenario.read_bytes())
@@ -73,8 +82,14 @@ def main():
         result["directory"] = str(attempt)
     else:
         from studio.agent import generate, new_run
+        from studio.agent.options import Options
 
-        result = generate(new_run(args.prompt, args.threshold))
+        result = generate(
+            new_run(
+                args.prompt,
+                options=Options(version=args.version, weather=args.weather, mode=args.mode),
+            )
+        )
     print(json.dumps(result, indent=2, ensure_ascii=False))
     if isinstance(result, dict) and result.get("stage") == "failed":
         sys.exit(1)

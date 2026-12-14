@@ -87,3 +87,91 @@ def verify(req, evidence):
     for plugin in entry_points(group="scenario_studio.checks"):
         failures.extend(plugin.load()(req, evidence))
     return failures
+
+
+def verify_plan(plan, evidence, requested_gaps=None):
+    """Compare the typed straight-road plan to independent OSI samples by actor name."""
+    tracks = evidence["motion"]["tracks"]
+    failures = []
+    summaries = []
+    ego = tracks.get("Ego")
+    if not ego:
+        return ["Missing Ego track"], summaries
+    if len(plan.traffic) != evidence["motion"]["vehicle_count_excluding_ego"]:
+        failures.append("Observed traffic count differs from the plan")
+    from studio.agent.highway import Vehicle
+
+    vehicles = [
+        Vehicle(lane=plan.ego_lane, speed_kmh=plan.ego_kmh, gap_m=0, actions=plan.ego_actions),
+        *plan.traffic,
+    ]
+    kinds = {a["actor"]: a["type"] for a in evidence["motion"]["actors"]}
+    for kind, requested in (requested_gaps or {}).items():
+        matching = [a for a in evidence["motion"]["actors"] if kind in a["type"]]
+        if not any(abs(actor["initial_gap_m"] - requested) <= 3 for actor in matching):
+            failures.append(f"No {kind} started at the requested offset of {requested:g} m")
+    sections = evidence["road_sections"]
+    if not sections or any(s["right"] != plan.lanes or s["left"] != plan.lanes for s in sections):
+        failures.append("Road lane count differs from the plan")
+    for index, v in enumerate(vehicles):
+        name = f"Traffic{index}" if index else "Ego"
+        samples = tracks.get(name)
+        if not samples:
+            failures.append(f"{name}: no trace")
+            continue
+        _, x, y, speed = samples[0]
+        # The typed compiler emits a level eastbound carriageway with 3.6 m lanes.
+        lane = round(-y / 3.6 + 0.5)
+        gap = round(x - ego[0][1], 1)
+        if abs(speed - v.speed_kmh) > 2 or abs(gap - v.gap_m) > 3 or lane != v.lane:
+            failures.append(f"{name}: initial placement or speed differs from the plan")
+        if index and v.kind not in kinds.get(name, ""):
+            failures.append(f"{name}: vehicle type differs from the plan")
+        observed = []
+        for action in v.actions:
+            start = action.at_s
+            if action.within_m is not None:
+                other = {row[0]: row[1] for row in tracks.get(action.relative_to, [])}
+                start = next(
+                    (
+                        t
+                        for t, x, _, _ in samples
+                        if t >= start and t in other and abs(x - other[t]) < action.within_m
+                    ),
+                    None,
+                )
+                if start is None:
+                    failures.append(f"{name}: distance trigger was never reached")
+                    continue
+            if action.speed_kmh is not None:
+                before = min(samples, key=lambda row: abs(row[0] - start))
+                midpoint = start + action.duration_s / 2
+                during = min(samples, key=lambda row: abs(row[0] - midpoint))
+                delta = action.speed_kmh - before[3]
+                tolerance = max(3, abs(delta) * 0.35 / action.duration_s)
+                if abs(during[3] - (before[3] + delta / 2)) > tolerance:
+                    failures.append(
+                        f"{name}: speed transition near {start:.1f} s differs from the plan"
+                    )
+            end = start + action.duration_s + 0.15
+            t, _, final_y, actual_speed = min(samples, key=lambda row: abs(row[0] - end))
+            actual_lane = round(-final_y / 3.6 + 0.5)
+            if (
+                abs(t - end) > 0.5
+                or (action.speed_kmh is not None and abs(actual_speed - action.speed_kmh) > 3)
+                or (action.lane is not None and actual_lane != action.lane)
+            ):
+                failures.append(f"{name}: maneuver near {end:.1f} s differs from the plan")
+            observed.append({"time_s": t, "lane": actual_lane, "speed_kmh": actual_speed})
+        summaries.append(
+            {
+                "actor": name,
+                "type": kinds.get(name, "ego"),
+                "initial_gap_m": gap,
+                "initial_lane": lane,
+                "initial_kmh": speed,
+                "final_kmh": samples[-1][3],
+                "maneuvers": observed,
+            }
+        )
+    return failures, summaries

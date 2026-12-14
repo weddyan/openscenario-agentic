@@ -40,6 +40,7 @@ class Motion:
         self.actors = {}
         self.previous_lanes = {}
         self.previous_speed = {}
+        self.tracks = {}
         self.samples = 0
         self.ego_speed = None
         self.start = self.last = None
@@ -58,6 +59,29 @@ class Motion:
             self.start = t
             self.ego_speed = 3.6 * math.hypot(ego.base.velocity.x, ego.base.velocity.y)
         self.samples += 1
+        # Keep a compact 5 Hz observation series for time-scoped actor checks.
+        names = {}
+        for obj in frame.moving_object:
+            name = next(
+                (
+                    value.removeprefix("entity_name:")
+                    for ref in obj.source_reference
+                    for value in ref.identifier
+                    if value.startswith("entity_name:")
+                ),
+                str(obj.id.value),
+            )
+            names[obj.id.value] = name
+            track = self.tracks.setdefault(name, [])
+            if not track or t - track[-1][0] >= 0.195:
+                track.append(
+                    [
+                        round(t, 3),
+                        round(obj.base.position.x, 2),
+                        round(obj.base.position.y, 2),
+                        round(3.6 * math.hypot(obj.base.velocity.x, obj.base.velocity.y), 2),
+                    ]
+                )
         yaw = ego.base.orientation.yaw
         for obj in frame.moving_object:
             if obj.id.value == self.host:
@@ -86,10 +110,12 @@ class Motion:
             actor = self.actors.setdefault(
                 obj.id.value,
                 {
+                    "actor": names[obj.id.value],
                     "vehicle": vehicle,
                     "type": "car" if kind.endswith("_car") else kind,
                     "initial_lanes": sorted(traffic_lanes),
                     "peak_deceleration_mps2": 0.0,
+                    "deceleration_start_s": None,
                     "hard_braking_s": 0.0,
                     "initial_gap_m": round(gap, 2),
                     "initial_lateral_m": lateral,
@@ -123,6 +149,8 @@ class Motion:
                 actor["peak_deceleration_mps2"] = max(
                     actor["peak_deceleration_mps2"], round(deceleration, 2)
                 )
+                if deceleration >= 0.3 and actor["deceleration_start_s"] is None:
+                    actor["deceleration_start_s"] = round(t - self.start, 2)
                 if deceleration >= 5:
                     actor["hard_braking_s"] += t - previous_t
             self.previous_speed[obj.id.value] = t, velocity
@@ -136,6 +164,7 @@ class Motion:
             a["following"] = a["always_ahead_same"] and self.last - self.start >= 1
         return {
             "samples": self.samples,
+            "tracks": self.tracks,
             "duration_s": self.last - self.start,
             "ego_kmh": round(self.ego_speed, 2),
             "vehicle_count_excluding_ego": sum(a["vehicle"] for a in self.actors.values()),

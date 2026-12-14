@@ -34,6 +34,39 @@ class InterfaceTests(unittest.TestCase):
                 client.post("/api/runs", json={"prompt": " ", "threshold": 80}).status_code, 422
             )
 
+    def test_interrupted_worker_exposes_safe_draft_and_hides_internal_logs(self):
+        from studio.agent import save
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("studio.agent.DATA", Path(tmp)),
+            patch("studio.web.app.DATA", Path(tmp)),
+        ):
+            run = new_run("example")
+            save(
+                run,
+                dict(
+                    id=run.name,
+                    prompt="example",
+                    worker_id="previous",
+                    stage="validate",
+                    attempt=1,
+                    events=[dict(stage="validate", message="internal error")],
+                ),
+            )
+            (run / "1").mkdir()
+            (run / "1" / "scenario.xosc").write_text("<script>")
+            client = TestClient(app)
+            path = "/api/runs/" + run.name
+            response = client.get(path)
+            self.assertEqual(response.json()["stage"], "failed")
+            self.assertNotIn("internal error", response.text)
+            self.assertEqual(client.post(path + "/replay").status_code, 409)
+            self.assertEqual(
+                client.get(path + "/files/scenario.xosc").headers["x-content-type-options"],
+                "nosniff",
+            )
+
     def test_launcher_rejects_host_and_path(self):
         for value in [
             "https://example.com",

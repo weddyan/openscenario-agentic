@@ -23,9 +23,10 @@ def schema(path):
 
 def validate(xosc: str, xodr: str) -> dict:
     scenario, road = parse(xosc), parse(xodr)
-    schema("OpenSCENARIOv1.2.xsd").assertValid(scenario)
+    osc_minor = 3 if scenario.xpath("FileHeader/@revMinor") == ["3"] else 2
+    schema(f"OpenSCENARIOv1.{osc_minor}.xsd").assertValid(scenario)
     schema("OpenDRIVE_1.7/localSchema/opendrive_17_core.xsd").assertValid(road)
-    for header, minor in [(scenario.find("FileHeader"), 2), (road.find("header"), 7)]:
+    for header, minor in [(scenario.find("FileHeader"), osc_minor), (road.find("header"), 7)]:
         if (int(header.get("revMajor")), int(header.get("revMinor"))) != (1, minor):
             raise ValueError(f"Expected version 1.{minor}")
     if scenario.xpath("RoadNetwork/LogicFile/@filepath") != ["road.xodr"]:
@@ -60,6 +61,7 @@ def validate(xosc: str, xodr: str) -> dict:
                     "file",
                     "filename",
                     "modelfile",
+                    "model3d",
                     "path",
                     "url",
                 } and not (node.tag == "LogicFile" and key == "filepath" and value == "road.xodr"):
@@ -76,4 +78,33 @@ def validate(xosc: str, xodr: str) -> dict:
         raise ValueError("A finite storyboard stop condition is required")
     for plugin in entry_points(group="scenario_studio.xml_checks"):
         plugin.load()(scenario, road)
-    return {"OpenSCENARIO": "1.2", "OpenDRIVE": "1.7"}
+    return {"OpenSCENARIO": f"1.{osc_minor}", "OpenDRIVE": "1.7"}
+
+
+@lru_cache
+def scenario_types(version):
+    if version not in {"1.2", "1.3"}:
+        raise ValueError("Unsupported OpenSCENARIO version")
+    root = etree.parse(str(SCHEMAS / f"OpenSCENARIOv{version}.xsd"))
+    return {node.get("name"): node for node in root.findall("{*}complexType")}
+
+
+def schema_hints(version, terms, symbols):
+    """Supply version-specific type hints for free-form generation and repair."""
+    types = scenario_types(version)
+    names = [name for name in types if name.lower() in terms]
+    names += ["Storyboard", "Act", "Vehicle", "Event", *symbols]
+    hints = {}
+    for name in names:
+        if name not in types or name in hints:
+            continue
+        node = types[name]
+        hints[name] = {
+            "required_attributes": [
+                a.get("name") for a in node.findall("{*}attribute") if a.get("use") == "required"
+            ],
+            "declared_children": [e.get("name") for e in node.findall(".//{*}element")],
+        }
+        if len(hints) == 12:
+            break
+    return hints

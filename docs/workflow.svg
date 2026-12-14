@@ -23,17 +23,17 @@
     <rect x="22" y="271" width="245" height="72" rx="9"/>
   </g>
   <g text-anchor="middle">
-    <text class="label" x="144" y="55">Web workspace / CLI</text><text class="note" x="144" y="79">English request + score threshold</text>
-    <text class="label" x="460" y="55">Retrieve examples</text><text class="note" x="460" y="79">Vectors + English keyword index</text>
+    <text class="label" x="144" y="55">Web workspace / CLI</text><text class="note" x="144" y="79">English brief + output settings</text>
+    <text class="label" x="460" y="55">Retrieve examples</text><text class="note" x="460" y="79">Ranked scenario and road cards</text>
     <text class="label" x="774" y="55">Generate XML pair</text><text class="note" x="774" y="79">Ollama or cloud model</text>
     <text class="label" x="774" y="184">Validator MCP</text><text class="note" x="774" y="208">XML, XSD and references</text>
     <text class="label" x="460" y="184">Simulator MCP</text><text class="note" x="460" y="208">esmini → OSI + replay recording</text>
     <text class="label" x="144" y="184">Assess behavior</text><text class="note" x="144" y="208">Measured checks + model score</text>
-    <text class="label" x="144" y="302">Accepted artifacts</text><text class="note" x="144" y="326">Download or open native replay</text>
+    <text class="label" x="144" y="302">Review results</text><text class="note" x="144" y="326">Download or open native replay</text>
   </g>
   <path class="edge" d="M267 60h63 M583 60h61 M774 96v49 M652 189h-61 M338 189h-63 M144 225v38"/>
   <path class="repair" d="M250 225v24h651V60h-4"/>
   <path class="repair" d="M570 225v24 M885 225v24"/>
-  <text class="note" x="339" y="283">Failed check, simulator error or low score → repair and retry.</text>
-  <text class="note" x="339" y="308">When attempts run out, the workspace shows the failure.</text>
+  <text class="note" x="339" y="283">Repair errors and retry within the attempt budget.</text>
+  <text class="note" x="339" y="308">Keep the best recording, or show drafts and the failed stage.</text>
 </svg>

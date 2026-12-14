@@ -1,5 +1,83 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Scenario Studio</title><link rel="stylesheet" href="/studio.css"><script defer src="/studio.js"></script></head><body>
-<header><i aria-hidden="true"></i>Scenario Studio</header>
-<main><section><h1>Scenario workspace</h1><form id="form"><label class="sr" for="prompt">Scenario description</label><textarea id="prompt" required maxlength="8000" placeholder="In English, describe the road, vehicles and maneuver you want to test…" rows="5"></textarea><button id="submit">Run scenario</button></form>
-<div id="history" role="log" aria-live="polite"></div><div id="results"></div></section>
-<aside><h2><label for="threshold">Validation threshold</label></h2><div class="range"><input id="threshold" type="range" min="0" max="99" value="80"><output id="score" for="threshold">80</output></div><hr><h2>Run progress</h2><p id="run-status" role="status">Ready</p><ol id="steps"></ol></aside></main></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scenario Studio</title>
+  <link rel="stylesheet" href="/studio.css"><script defer src="/studio.js"></script>
+</head>
+<body>
+  <header>
+    <div><span class="logo" aria-hidden="true">◫</span><strong>Scenario Studio</strong><span id="standard">OpenSCENARIO 1.2</span></div>
+    <span id="state" class="pill" role="status">Ready</span>
+  </header>
+  <main>
+    <div class="column">
+      <form class="card" id="form">
+        <h1><label for="prompt">Scenario description</label></h1>
+        <textarea id="prompt" maxlength="8000" required placeholder="Describe the road, participants and what should happen…" rows="5"></textarea>
+        <p>Start from an example</p>
+        <div id="examples" class="row"></div>
+        <div class="options">
+          <label>Weather &amp; lighting
+            <select id="weather">
+              <option value="auto">From description</option>
+              <option value="day">Clear day</option>
+              <option value="rain">Rainy night · wet road</option>
+              <option value="fog">Fog · 80 m visibility</option>
+              <option value="night">Dry night</option>
+            </select>
+          </label>
+          <label>Output standards
+            <select id="version">
+              <option value="1.2">OSC 1.2 · ODR 1.7</option>
+              <option value="1.3">OSC 1.3 · ODR 1.7</option>
+            </select>
+          </label>
+        </div>
+        <label class="mode"><input id="xml-mode" type="checkbox"> Use full XML generation for advanced road layouts and triggers</label>
+        <button id="submit" class="primary">Generate scenario</button>
+      </form>
+      <section class="card">
+        <div class="bar"><h2>Workflow</h2><output id="percent">0%</output></div>
+        <progress id="progress" max="4" value="0" aria-label="Completed stages"></progress>
+        <ol id="steps">
+          <li>Generate scenario</li><li>Validate XML</li><li>Validate simulation</li><li>Prepare results</li>
+        </ol>
+        <p id="feedback" aria-live="polite"></p>
+      </section>
+    </div>
+    <div class="column">
+      <section class="card preview">
+        <div class="bar toolbar"><h2>Preview</h2>
+          <div class="segments" aria-label="Preview mode">
+            <button id="simulation" aria-pressed="true">Simulation</button>
+            <button id="xml" aria-pressed="false">XML source</button>
+          </div>
+        </div>
+        <div id="visual" class="screen">
+          <div id="empty"><strong>Simulation preview</strong><p>Generate a scenario to inspect the recording.</p></div>
+          <div id="snapshot" hidden>
+            <div class="bar"><strong>Initial positions</strong><span>Travel direction →</span></div>
+            <div id="lanes"></div>
+            <small>Signed distances from Ego · schematic view</small>
+          </div>
+        </div>
+        <div id="source" class="screen" hidden>
+          <div class="row">
+            <button id="scenario" aria-pressed="true">OpenSCENARIO</button>
+            <button id="road" aria-pressed="false">OpenDRIVE</button>
+          </div>
+          <pre tabindex="0" aria-label="XML source"><code id="code">Generate a scenario to preview the XML.</code></pre>
+        </div>
+        <div class="bar footer">
+          <span id="confidence">No recording yet</span>
+          <button id="replay" disabled>▷ &nbsp;Open in esmini</button>
+        </div>
+      </section>
+      <section class="card">
+        <div class="bar"><h2>Generated files</h2><a id="trace" hidden>OSI trace ↓</a></div>
+        <div id="downloads"></div>
+      </section>
+    </div>
+  </main>
+</body></html>

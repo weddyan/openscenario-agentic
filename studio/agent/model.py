@@ -44,7 +44,7 @@ def ask(instruction, payload, output, *, on_messages=None):
             "max_tokens": 8192
             if output.__name__ in {"XmlPair", "Revision"}
             else 2048
-            if output.__name__ == "Scene"
+            if output.__name__ in {"Scene", "JunctionPlan"}
             else 512,
             "response_format": (
                 {"type": "json_object"}

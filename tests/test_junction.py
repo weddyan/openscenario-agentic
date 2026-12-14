@@ -2,7 +2,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from studio.agent.junction import check_junction, render_basic_junction, supports_basic_junction
+from studio.agent.junction import (
+    JunctionPlan,
+    bind_junction_constraints,
+    check_junction,
+    render_junction,
+)
 from studio.agent.options import Options, configure
 from studio.simulation import Esmini
 from studio.simulation.analysis import analyze
@@ -10,36 +15,57 @@ from studio.validation import validate
 
 
 class JunctionTests(unittest.TestCase):
-    def test_generic_junction_prompt_runs_with_daylight(self):
-        prompt = "Give me any test scenario for junction/intersection"
-        self.assertTrue(supports_basic_junction(prompt))
-        self.assertFalse(supports_basic_junction(prompt + " with a pedestrian"))
-        scenario, road = render_basic_junction()
-        scenario = configure(scenario, Options(weather="day"), prompt, composed=True)
-        self.assertEqual(validate(scenario, road), {"OpenSCENARIO": "1.2", "OpenDRIVE": "1.7"})
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            (directory / "scenario.xosc").write_text(scenario)
-            (directory / "road.xodr").write_text(road)
-            evidence = analyze(Esmini().run(directory), road)
-        self.assertFalse(check_junction(evidence))
+    def test_distance_speed_and_direction_compose_independently(self):
+        for approach, distance in (("left", 50), ("right", 87)):
+            with self.subTest(approach=approach):
+                plan = JunctionPlan(
+                    ego_distance_m=150,
+                    ego_kmh=36,
+                    traffic=[
+                        dict(approach="ego_approach", gap_from_ego_m=22, speed_kmh=36),
+                        dict(approach=approach, distance_m=distance, speed_kmh=40),
+                    ],
+                )
+                scenario, road = render_junction(plan)
+                scenario = configure(scenario, Options(weather="day"), "", composed=True)
+                self.assertEqual(
+                    validate(scenario, road), {"OpenSCENARIO": "1.2", "OpenDRIVE": "1.7"}
+                )
+                with tempfile.TemporaryDirectory() as temporary:
+                    directory = Path(temporary)
+                    (directory / "scenario.xosc").write_text(scenario)
+                    (directory / "road.xodr").write_text(road)
+                    failures, observed = check_junction(
+                        plan, analyze(Esmini().run(directory), road)
+                    )
+                self.assertEqual(failures, [])
+                self.assertAlmostEqual(observed["Ego"]["initial_distance_m"], 150)
+                self.assertAlmostEqual(observed["Traffic1"]["initial_distance_m"], 128)
+                self.assertAlmostEqual(observed["Traffic2"]["initial_distance_m"], distance)
 
-    def test_lead_and_left_cross_traffic(self):
-        from studio.agent.junction import supports_lead_and_cross_traffic
-
-        prompt = (
-            "Give me any test scenario for junction/intersection, with 2 traffic cars totally "
-            "in the scenario and one car is driving in front of ego in the same lane, "
-            "another car is driving cross the junction from the left side"
+    def test_explicit_ego_distance_is_not_assigned_to_lead(self):
+        plan = JunctionPlan(traffic=[dict(approach="ego_approach", distance_m=150)])
+        bind_junction_constraints(
+            plan,
+            "A car is in front of Ego in the same lane. Ego is 150 meters away from the junction.",
         )
-        self.assertTrue(supports_lead_and_cross_traffic(prompt))
-        self.assertFalse(supports_lead_and_cross_traffic(prompt.replace("left side", "right side")))
-        scenario, road = render_basic_junction(lead_and_cross=True)
-        validate(scenario, road)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary)
-            (directory / "scenario.xosc").write_text(scenario)
-            (directory / "road.xodr").write_text(road)
-            evidence = analyze(Esmini().run(directory), road)
-        self.assertEqual(evidence["motion"]["vehicle_count_excluding_ego"], 2)
-        self.assertFalse(check_junction(evidence, lead_and_cross=True))
+        self.assertEqual(plan.ego_distance_m, 150)
+        self.assertIsNone(plan.traffic[0].distance_m)
+
+    def test_numeric_constraints_do_not_create_extra_vehicles(self):
+        plan = JunctionPlan(
+            traffic=[
+                dict(approach="ego_approach", distance_m=78),
+                dict(approach="left", distance_m=21),
+                dict(approach="right", distance_m=74, speed_kmh=40),
+            ]
+        )
+        bind_junction_constraints(
+            plan,
+            "Put Ego 96 m before the entrance at 36 km/h. A car leads Ego in the same lane by 21 m. Another car approaches from Ego's right. All three continue straight.",
+        )
+        self.assertEqual((plan.ego_distance_m, plan.ego_kmh), (96, 36))
+        self.assertEqual(
+            [(v.approach, v.gap_from_ego_m) for v in plan.traffic],
+            [("ego_approach", 21), ("right", None)],
+        )

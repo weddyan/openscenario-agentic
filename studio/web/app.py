@@ -100,6 +100,9 @@ def result(run_id):
             if files
             else "No files were generated. Check the model connection and try again."
         )
+    diagnostic = state.get("diagnostic", "")
+    if not replayable and diagnostic.startswith("The junction planner cannot represent:"):
+        summary = diagnostic[:400]
     if state.get("model_unavailable"):
         summary = (
             "The simulation finished. The model was unavailable for confidence scoring."

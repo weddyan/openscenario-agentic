@@ -10,6 +10,7 @@ from studio.agent import generate, new_run, specificity_target
 from studio.agent.checks import Requirements, verify
 from studio.agent.highway import Highway, render
 from studio.agent.model import Grade, XmlPair
+from studio.agent.options import Options
 from studio.retrieval import ingest, search, tokens
 from studio.simulation import Esmini
 from studio.simulation.analysis import analyze, frames
@@ -262,7 +263,10 @@ class ScenarioTests(unittest.TestCase):
                 side_effect=[{}, {"evidence": evidence}, ValueError("Invalid XML")],
             ),
         ):
-            run = new_run("At a junction after 2 seconds, exactly 3 cars must stop.")
+            run = new_run(
+                "At a junction after 2 seconds, exactly 3 cars must stop.",
+                options=Options(mode="xml"),
+            )
             state = generate(run)
             self.assertEqual(
                 (state["stage"], state["outcome"], state["selected_attempt"]),
@@ -293,7 +297,7 @@ class ScenarioTests(unittest.TestCase):
             patch("studio.agent.ask", return_value=pair),
             patch("studio.agent.tool", side_effect=ValueError("Invalid XML")),
         ):
-            state = generate(new_run("A junction"))
+            state = generate(new_run("A junction", options=Options(mode="xml")))
             self.assertEqual(
                 (state["stage"], state["selected_attempt"], state["replayable"]),
                 ("failed", 1, False),

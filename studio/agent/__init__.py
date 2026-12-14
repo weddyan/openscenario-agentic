@@ -20,10 +20,10 @@ from studio.agent.crossing import (
 )
 from studio.agent.highway import Scene, render_scene
 from studio.agent.junction import (
+    JunctionPlan,
+    bind_junction_constraints,
     check_junction,
-    render_basic_junction,
-    supports_basic_junction,
-    supports_lead_and_cross_traffic,
+    render_junction,
 )
 from studio.agent.model import Grade, XmlPair, ask
 from studio.agent.options import Options, configure
@@ -158,13 +158,11 @@ def generate(run: Path):
             )
         )
         crossing = not revision and options.mode == "auto" and supports_occluded_crossing(prompt)
-        lead_and_cross = (
-            not revision and options.mode == "auto" and supports_lead_and_cross_traffic(prompt)
-        )
         junction = (
             not revision
+            and not crossing
             and options.mode == "auto"
-            and (supports_basic_junction(prompt) or lead_and_cross)
+            and bool(re.search(r"\b(intersection|junction)\b", prompt, re.I))
         )
         composed_example = crossing or junction
         requested_gaps = explicit_gaps(prompt)
@@ -180,6 +178,7 @@ def generate(run: Path):
                 event("generate", "Building the road and traffic")
                 braker = None
                 plan = None
+                junction_plan = None
                 if not raw and not composed_example:
                     plan = query(
                         "Create a straight road plan for the original request. Each non-Ego vehicle gets "
@@ -211,7 +210,26 @@ def generate(run: Path):
                 elif crossing:
                     xosc, xodr = render_occluded_crossing()
                 elif junction:
-                    xosc, xodr = render_basic_junction(lead_and_cross)
+                    junction_plan = query(
+                        "Plan traffic on an unsignalized four-way junction. Each actor drives straight "
+                        "through at constant speed. Ego enters from the west and is not included in traffic. List exactly the requested "
+                        "non-Ego vehicles; use ego_approach for the same lane, left or right for cross traffic "
+                        "relative to Ego. distance_m is measured before the junction entry. gap_from_ego_m "
+                        "is positive ahead and negative behind; use it only on Ego's approach. Preserve "
+                        "each explicit number, role and vehicle category. A distance, gap or speed never implies another actor. Choose sensible speeds and stagger "
+                        "unspecified arrivals. List any unsupported requirements (turns, signals, pedestrians, "
+                        "non-straight or timed maneuvers) instead of ignoring them.",
+                        context,
+                        JunctionPlan,
+                    )
+                    context["previous_junction_plan"] = junction_plan.model_dump()
+                    if junction_plan.unsupported_requirements:
+                        state["diagnostic"] = "The junction planner cannot represent: " + ", ".join(
+                            junction_plan.unsupported_requirements
+                        )
+                        break
+                    bind_junction_constraints(junction_plan, prompt)
+                    xosc, xodr = render_junction(junction_plan)
                 elif raw:
                     plan = None
                     words = re.findall(
@@ -310,15 +328,10 @@ def generate(run: Path):
                         "observed": not crossing_failures,
                         "checks": "Ego moving, parked car stationary, pedestrian starts beyond the parked car and traverses Ego's lane",
                     }
-                if junction:
-                    junction_failures = check_junction(evidence, lead_and_cross)
+                if junction_plan is not None:
+                    junction_failures, actors_by_name = check_junction(junction_plan, evidence)
                     failures.extend(junction_failures)
-                    evidence["junction_crossing"] = {
-                        "requested_routes_observed": not junction_failures,
-                        "layout": "same-lane lead and left cross traffic"
-                        if lead_and_cross
-                        else "perpendicular straight-through routes",
-                    }
+                    evidence["junction_actors"] = actors_by_name
                 evidence["motion"].pop("tracks", None)
                 evidence["observed_actors"] = actors
                 candidate["failures"] = failures
@@ -347,7 +360,7 @@ def generate(run: Path):
                     -best["grade"]["score"],
                 ):
                     best = candidate
-                if composed_example or (target <= 55 and not failures):
+                if crossing or (target <= 55 and not failures):
                     break
                 context["repair"] = {
                     "observed": actors,
@@ -367,7 +380,7 @@ def generate(run: Path):
                 ):
                     state["model_unavailable"] = True
                     break
-                if assessment_failed or composed_example:
+                if assessment_failed or crossing:
                     break
         if best:
             state.update(best)

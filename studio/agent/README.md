@@ -10,8 +10,11 @@ Add measurable requirements in checks.py and expose their measurements through a
 
 Additional hard acceptance rules can be registered under scenario_studio.checks as callables taking the Requirements object and the complete analyzer evidence dictionary. Return a list of failed checks; an empty list means the checks passed.
 
-For a generic request to choose an intersection test, auto mode uses the pinned
-Vector NCAP X-Intersection map. It composes two perpendicular straight-through
-routes with staggered arrivals and checks both exits against the OSI trace.
-The map's unchanged topology is validated against the standalone OpenDRIVE 1.7
-schema with a matching version header.
+In auto mode, an intersection request asks the model for a JunctionPlan. The
+plan combines an ego start distance and speed with per-vehicle approach, speed,
+distance to entry or signed gap from Ego. The compiler builds straight-through
+routes on the pinned Vector NCAP intersection and validates the map against
+the OpenDRIVE 1.7 profile. OSI checks compare each participant with its plan.
+The planner reports unsupported requirements such as traffic lights, turns,
+pedestrians and timed junction actions. Full XML mode remains available for
+authoring more complex topologies.

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Bind explicit road dimensions and minimum runtime to the scene and trace."""
 
 import re

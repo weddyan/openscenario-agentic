@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Regression coverage for the occluded pedestrian crossing generator."""
 
 import tempfile

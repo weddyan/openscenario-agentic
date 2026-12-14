@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Extract references without inferring simulator verification."""
 
 import hashlib

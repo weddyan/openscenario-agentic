@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 FROM python:3.12-slim-bookworm AS linux-runtime
 # Follow Bookworm's current security updates instead of pinning apt package versions.
 # hadolint ignore=DL3008

@@ -67,3 +67,22 @@ When adding or redistributing code, data, model artifacts, or container images:
 5. Update this document when the downloaded sources or bundled components change, and avoid implying endorsement by upstream organizations.
 
 This document is informational and does not provide legal advice. Review the actual license and notices distributed with each component.
+
+## Release distribution boundaries
+
+The tracked [right-side cut-in fixture and map](studio/retrieval/examples/README.md)
+are Scenario Studio exports and are included with the source checkout. The
+retrieval cards use those project fixtures. `scripts/assets.sh` separately
+fetches the third-party corpora and simulator. The Python package installs
+the declared dependencies and does not bundle the downloaded `.runtime` tree.
+
+The [Dockerfile](deploy/Dockerfile) copies esmini schemas into the base image,
+and OSI bindings, the esmini executable, and its release notices into the
+simulation image. The web target adds replayer, assets, the NCAP junction
+map, an index derived from both corpora, and both corpus license files.
+The retrieval target also retains the original corpus trees. The images use
+Debian base packages and Python dependencies. Before distributing an image,
+inspect the exact built target and its notice files, including schema and OSI
+notices, esmini demo resources, source availability obligations, and the
+derived corpus index. Build success alone does not establish redistribution
+rights.

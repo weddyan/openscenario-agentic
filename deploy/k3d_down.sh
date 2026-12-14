@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # Stop the Scenario Studio cluster and any host processes owned by the launcher.
 set -euo pipefail
 cd "$(dirname "$0")/.."

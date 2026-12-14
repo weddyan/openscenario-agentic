@@ -37,3 +37,12 @@ Follow the [corpus contribution walkthrough](../studio/retrieval/README.md#index
 ## Contribute validation rules
 
 Use the [XML validator guide](../studio/validation/README.md#add-project-specific-xml-rules) for structural and cross-file checks. For measured behavior, use the [MCP extension guide](contributing-mcp.md#choose-the-extension-point) to find the analyzer or acceptance-check interface.
+
+## CI layers
+
+The [pre-merge workflow](../.github/workflows/pre-merge.yml) runs pinned
+Python and shell lint tools and an asset-free unit-test selection in
+`quick`. The `test` job runs the documented fixed cut-in with pinned esmini
+assets, then the full no-model regression suite. Its failure artifact contains only logs, evidence and XML for the synthetic fixed fixture.
+The [real-model acceptance cases](evaluation.md#model-evaluation) run on
+demand and do not gate ordinary pull requests.

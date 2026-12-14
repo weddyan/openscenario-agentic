@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Unambiguous actor-relative measurements in an English brief."""
 
 import re

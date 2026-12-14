@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # Install the CLI and build the local index from the pinned upstream corpora.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+case "${1:-}" in
+  "" | --fixture-only) ;;
+  *)
+    echo "Usage: $0 [--fixture-only]" >&2
+    exit 2
+    ;;
+esac
 
 python=${PYTHON:-python3}
 if ! command -v "$python" >/dev/null 2>&1; then
@@ -30,6 +39,10 @@ fi
 
 .venv/bin/python -m pip install --upgrade pip setuptools
 .venv/bin/python -m pip install -e .
+
+if [[ "${1:-}" == --fixture-only ]]; then
+  exec bash scripts/assets.sh "$(uname -s)" --simulator-only
+fi
 
 bash scripts/assets.sh
 for source in alks ncap; do

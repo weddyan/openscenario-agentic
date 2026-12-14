@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Lossless XML generation tool for the common straight-road scenario family."""
 
 from typing import Literal

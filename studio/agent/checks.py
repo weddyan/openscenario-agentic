@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Evidence checks for explicit requirements, scoped to one actor."""
 
 import os

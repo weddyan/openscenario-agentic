@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """One chat interface for Ollama and OpenAI-compatible deployments."""
 
 import json

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Public retrieval and corpus indexing operations."""
 
 from studio.retrieval.contracts import RetrievalBackend, RetrievalHit

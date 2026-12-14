@@ -10,10 +10,10 @@ These commands use Homebrew. If Homebrew is not installed, install it using its 
 
 ```bash
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-brew install python@3.12 git curl unzip ollama
+brew install python@3.12 git curl unzip
 ```
 
-macOS includes `shasum`.
+macOS includes `shasum`. To use a local model, install it with `brew install ollama`.
 
 ### Ubuntu 24.04
 
@@ -26,7 +26,7 @@ sudo apt-get install -y \
   libgl1 libxrandr2 libxinerama1 libfontconfig1 libstdc++6
 ```
 
-Install Ollama using its official Linux installer:
+For local model generation, install Ollama using its official Linux installer:
 
 ```bash
 curl -fsSL https://ollama.com/install.sh | sh
@@ -60,6 +60,27 @@ To activate the environment and check the available commands:
 source .venv/bin/activate
 scenario-studio --help
 ```
+
+### Install the fixed example
+
+Use the matching command from the repository root. This installs esmini and
+its schemas, with no corpus download, model, or API key. Initial setup requires
+network access.
+
+On macOS:
+
+```bash
+PYTHON="$(brew --prefix python@3.12)/bin/python3.12" bash scripts/bootstrap.sh --fixture-only
+```
+
+On Ubuntu 24.04:
+
+```bash
+PYTHON=python3.12 bash scripts/bootstrap.sh --fixture-only
+```
+
+Continue with the [fixed cut-in verification](../README.md#1-verify-a-fixed-cut-in-without-a-model).
+The full bootstrap prepares the retrieval index for model generation.
 
 ## Run a local Ollama model
 

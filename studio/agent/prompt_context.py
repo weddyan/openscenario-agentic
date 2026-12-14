@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Turn a user brief and retrieved references into generation inputs."""
 
 from dataclasses import dataclass

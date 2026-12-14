@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: MPL-2.0
 set -eu
 if [ ! -e "$STUDIO_DATA/index.sqlite" ]; then
   cp /seed/index.sqlite "$STUDIO_DATA/index.tmp"

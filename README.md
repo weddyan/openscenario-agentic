@@ -1,15 +1,11 @@
 # Scenario Studio
 
-Scenario Studio turns a natural-language driving brief into OpenSCENARIO and OpenDRIVE XML. The CLI and web workspace share a pipeline that simulates the pair in esmini and returns OSI evidence and a replay.
+Scenario Studio turns natural-language driving scenarios into OpenSCENARIO and OpenDRIVE XML, then checks whether the simulated behavior matches the request.
 
-> [!NOTE]
+> [!IMPORTANT]
+> Run the Web workspace on loopback by default. It has no built-in authentication. Shared deployments require an authenticated HTTPS entry point.
+>
 > The standalone profile accepts OpenSCENARIO XML 1.2 or 1.3 and OpenDRIVE 1.7. Results support scenario authoring and review. Certification, regulatory conformance, and real-vehicle safety require independent assessment.
-
-## Demo
-
-The demo starts with a plain-English brief for a six-lane highway with Ego, a bus, and a truck. The web workspace shows validation progress and lets you inspect the generated XML before opening the scene in esmini.
-
-![Scenario Studio validates and previews a highway scenario with a bus and a truck](docs/demo-run.gif)
 
 ## Architecture and workflow
 
@@ -25,16 +21,54 @@ This diagram shows the native workflow. Kubernetes uses the same generation loop
 
 ## Quickstart
 
-Install Python 3.11+, Git, curl, unzip, shasum, and Ollama. Run from the repository root on macOS Apple Silicon or Linux x86-64. See the [installation guide](docs/install.md) for platform libraries and interpreter setup.
+### 1. Verify a fixed cut-in without a model
+
+Install the [native prerequisites](docs/install.md#native-prerequisites), then
+run the [fixture-only bootstrap for your platform](docs/install.md#install-the-fixed-example).
+From the repository root:
 
 ```bash
-bash scripts/bootstrap.sh
+.venv/bin/python scripts/acceptance.py --fixed-cut-in .studio/first-cut-in
+```
+
+This is the fixture and command used by CI. It needs no model, API key, or Ollama. First-time setup downloads dependencies and runtime assets. The command checks XML structure, runs esmini, reads back OSI GroundTruth, and checks the measured maneuver.
+
+| Check | Expected evidence and tolerance |
+| --- | --- |
+| Road and actors | Motorway, three driving lanes in each direction, one car besides Ego |
+| Initial conditions | Ego at 100 ± 2 km/h, car 100 ± 3 m ahead and to the right |
+| Cut-in | Car completes a cut-in into Ego's lane, with measured onset at 5 ± 1 s |
+| Traffic speed and duration | Initial and final speeds at 92 ± 2 km/h, duration 13 ± 0.1 s |
+
+The output directory contains the XML inputs, `trace.osi`, `replay.dat`, `simulation.log`, and `evidence.json`. Use a new directory for each run. On failure, check the terminal diagnostic, then `simulation.log` and any generated evidence. [Independent evidence readback and evaluation](docs/evaluation.md)
+
+### 2. Generate from a brief with a model
+
+Install Ollama or configure an OpenAI-compatible provider. [Model configuration](docs/configuration.md#model-endpoint)
+
+```bash
 bash scripts/local.sh native
 ```
 
-Open [the local workspace](http://127.0.0.1:8000), submit a brief, and inspect the XML, evidence, replay, and recorded model messages. The launcher can start Ollama and pull `qwen2.5-coder:3b`. Native replay is for loopback use.
+Open [the local workspace](http://127.0.0.1:8000) and try the brief in [examples/cut-in.txt](examples/cut-in.txt). The launcher can start Ollama and pull `qwen2.5-coder:3b`. Inspect the measured behavior, XML, and replay before using the result. A runnable scene may be marked for review when behavior does not match the brief.
 
-For a three-Pod local Kubernetes deployment, run `bash scripts/local.sh k3d` after installing the [k3d prerequisites](deploy/README.md).
+[Watch the Web workflow and desktop replay](docs/demo-run.gif).
+
+Prompts, retrieved excerpts included in model messages, generated XML, and run evidence are stored under `STUDIO_DATA/runs/`, defaulting to `.studio/runs/` locally and `/data/runs/` in Kubernetes. A remote model provider receives the original request, selected retrieval context and generation or repair inputs, plus summarized measurements for grading. Recordings stay with Studio. [Run data and model requests](studio/web/README.md)
+
+### 3. Run locally on k3d or deploy to Kubernetes
+
+```bash
+bash scripts/local.sh k3d
+```
+
+Install the platform-specific prerequisites first. The k3d and managed-cluster guides explain model networking, separate MCP Pods, and the optional desktop replay launcher. [Deployment guide](deploy/README.md)
+
+## Support and verification
+
+- Native setup targets macOS Apple Silicon and Ubuntu 24.04 x86-64. Python 3.11+ is required. The fixture uses checksum-pinned esmini v3.12.2. See the [verification matrix](docs/evaluation.md) for environments actually exercised.
+- Built-in planners cover straight-road traffic such as following, lead braking, and cut-ins, plus straight-through junction traffic and a supported occluded pedestrian crossing. Turns and signals in the typed junction route and arbitrary custom topology are outside the verified scope. [Generation routes](studio/agent/README.md#generation-routes)
+- Windows, Intel macOS, native Linux ARM64, and managed Kubernetes are outside the verified v0.1.0 matrix.
 
 ## CLI and configuration
 
@@ -63,7 +97,7 @@ Set `STUDIO_MODEL_URL` and `STUDIO_MODEL` to use another provider. Runtime asset
 
 ## Contributing and licensing
 
-Run `unittest` for regression coverage and `scripts/acceptance.py` against a running service for end-to-end checks. See [Contributing](docs/contributing.md) for commands, linting, corpus additions, and validator extensions.
+Run `unittest` for regression coverage and `scripts/acceptance.py` against a running service for end-to-end checks. See [Contributing](CONTRIBUTING.md) for commands, linting, corpus additions, and validator extensions.
 
 This repository's source is licensed under [Mozilla Public License 2.0](LICENSE). Third-party software, scenario collections, simulator binaries, and model weights retain their own licenses and terms.
 

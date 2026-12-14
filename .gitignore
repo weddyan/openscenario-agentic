@@ -226,3 +226,6 @@ __marimo__/
 .runtime/
 .studio/
 *.egg-info/
+
+# macOS Finder metadata
+.DS_Store

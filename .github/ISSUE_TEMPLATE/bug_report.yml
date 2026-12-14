@@ -1,0 +1,35 @@
+name: Bug report
+description: Report a reproducible Scenario Studio defect.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use SECURITY.md for vulnerabilities. Redact credentials, hosts,
+        private prompts, retrieved material, and any sensitive run artifacts.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Version and platform
+      description: Include the commit or release, OS and architecture, Python, esmini, deployment mode, and model/version if used.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps and redacted input
+      description: Include the exact command and a minimal sanitized prompt or XML pair.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the failing stage, measured evidence if available, and a redacted diagnostic.
+    validations:
+      required: true

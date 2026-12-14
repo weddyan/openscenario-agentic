@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Compose an occluded crossing on a straight urban road."""
 
 import re

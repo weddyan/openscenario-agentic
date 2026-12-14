@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Public contract for corpus retrieval plugins."""
 
 from pathlib import Path

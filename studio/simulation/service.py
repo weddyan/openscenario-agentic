@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Simulation tools for persisted attempts and standalone XML pairs."""
 
 import re

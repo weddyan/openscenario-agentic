@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+
 """Register the replay URI for this user on macOS or a Linux desktop."""
 
 import argparse

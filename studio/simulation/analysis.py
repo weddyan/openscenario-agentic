@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Streaming OSI ground truth reader and actor-level maneuver evidence."""
 
 import math

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Tests for model message capture."""
 
 import unittest

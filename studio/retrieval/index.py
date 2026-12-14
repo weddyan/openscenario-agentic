@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Persistent hybrid retrieval over XML and user annotations."""
 
 import hashlib

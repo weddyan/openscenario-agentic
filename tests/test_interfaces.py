@@ -56,7 +56,7 @@ class InterfaceTests(unittest.TestCase):
             self.assertEqual(result["evidence"]["road_sections"][0]["right"], 1)
             self.assertTrue((directory / "replay.dat").is_file())
 
-    def test_split_mcp_services_return_recordings(self):
+    def test_split_mcp_services_verify_shared_recordings(self):
         """Use HTTP MCP contracts without sharing the Studio run directory."""
         from studio.agent.mcp_client import configured_services
 
@@ -96,6 +96,7 @@ class InterfaceTests(unittest.TestCase):
                 },
             ),
             patch("studio.simulation.service.DATA", Path(tmp) / "missing"),
+            patch.dict("os.environ", {"STUDIO_RECORDING_DIR": tmp}),
         ):
             run = Path(tmp) / uuid4().hex
             directory = run / "1"
@@ -119,6 +120,34 @@ class InterfaceTests(unittest.TestCase):
             self.assertTrue(result["evidence"]["motion"]["free_drive"])
             self.assertGreater((directory / "trace.osi").stat().st_size, 0)
             self.assertGreater((directory / "replay.dat").stat().st_size, 0)
+            self.assertFalse(list(Path(tmp).glob("recordings-*")))
+
+    def test_reject_corrupt_shared_recording(self):
+        """Reject a changed recording before publishing any run artifacts."""
+        from studio.simulation.recordings import (
+            import_recordings,
+            publish_recordings,
+        )
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict("os.environ", {"STUDIO_RECORDING_DIR": tmp}),
+        ):
+            root = Path(tmp)
+            exchange = root / "recordings-test"
+            destination = root / "attempt"
+            exchange.mkdir()
+            destination.mkdir()
+            (root / "trace.osi").write_bytes(b"trace")
+            (root / "replay.dat").write_bytes(b"original")
+            manifest = publish_recordings(root, exchange.name)
+            self.assertEqual(
+                manifest["replay.dat"]["path"], "recordings-test/replay.dat"
+            )
+            (exchange / "replay.dat").write_bytes(b"modified")
+            with self.assertRaisesRegex(ValueError, "integrity"):
+                import_recordings(exchange, manifest, destination)
+            self.assertEqual(list(destination.iterdir()), [])
 
     def test_download_gate(self):
         """Reject downloads until a generated artifact is available."""

@@ -8,6 +8,16 @@ spec:
     requests:
       storage: 2Gi
 ---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: scenario-studio-recordings
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -30,6 +40,7 @@ spec:
           imagePullPolicy: IfNotPresent
           ports: [{containerPort: 8000}]
           env:
+            - {name: STUDIO_RECORDING_DIR, value: /recordings}
             - name: STUDIO_VALIDATOR_MCP_URL
               value: http://scenario-studio-validator:8001/mcp
             - name: STUDIO_SIMULATOR_MCP_URL
@@ -47,9 +58,12 @@ spec:
             httpGet: {path: /, port: 8000}
           volumeMounts:
             - {name: data, mountPath: /data}
+            - {name: recordings, mountPath: /recordings}
       volumes:
         - name: data
           persistentVolumeClaim: {claimName: scenario-studio}
+        - name: recordings
+          persistentVolumeClaim: {claimName: scenario-studio-recordings}
 ---
 apiVersion: v1
 kind: Service
@@ -112,7 +126,7 @@ spec:
       labels: {app: scenario-studio-simulator, component: scenario-mcp}
     spec:
       automountServiceAccountToken: false
-      securityContext: {runAsNonRoot: true, runAsUser: 10001}
+      securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001}
       containers:
         - name: simulator
           image: scenario-studio-simulator:0.1.0
@@ -120,6 +134,7 @@ spec:
           args: [--transport, streamable-http, --host, "0.0.0.0", --port, "8001"]
           ports: [{containerPort: 8001}]
           env:
+            - {name: STUDIO_RECORDING_DIR, value: /recordings}
             - name: STUDIO_MCP_ALLOWED_HOSTS
               value: scenario-studio-simulator:8001
           securityContext:
@@ -130,6 +145,11 @@ spec:
             limits: {cpu: "2", memory: 1Gi}
           readinessProbe:
             tcpSocket: {port: 8001}
+          volumeMounts:
+            - {name: recordings, mountPath: /recordings}
+      volumes:
+        - name: recordings
+          persistentVolumeClaim: {claimName: scenario-studio-recordings}
 ---
 apiVersion: v1
 kind: Service

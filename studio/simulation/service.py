@@ -1,17 +1,14 @@
 """Simulation tools for persisted attempts and standalone XML pairs."""
 
 import re
-from base64 import b64encode
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from studio.settings import DATA, SIM_TIMEOUT
 from studio.simulation import simulator
 from studio.simulation.analysis import analyze
+from studio.simulation.recordings import exchange_directory, publish_recordings
 from studio.validation import validate
-
-RECORDINGS = ("trace.osi", "replay.dat")
-MAX_RECORDING_BYTES = 32 * 1024 * 1024
 
 
 def run_trace(run_id: str, attempt: int, prompt: str) -> dict:
@@ -41,25 +38,15 @@ def simulate(directory, scenario, road, prompt):
     return {"prompt": prompt, "evidence": evidence}
 
 
-def simulate_xml(xosc: str, xodr: str, prompt: str) -> dict:
+def simulate_xml(xosc: str, xodr: str, prompt: str, exchange_id: str) -> dict:
     """Simulate an XML pair without requiring access to Studio run storage."""
     if not prompt.strip():
         raise ValueError("A prompt is required")
+    exchange_directory(exchange_id)
     with TemporaryDirectory(prefix="scenario-mcp-") as temporary:
         directory = Path(temporary)
         (directory / "scenario.xosc").write_text(xosc, encoding="utf-8")
         (directory / "road.xodr").write_text(xodr, encoding="utf-8")
         result = simulate(directory, xosc, xodr, prompt)
-        recordings = [directory / name for name in RECORDINGS]
-        if (
-            sum(path.stat().st_size for path in recordings)
-            > MAX_RECORDING_BYTES
-        ):
-            raise ValueError(
-                "Simulation recordings exceed the 32 MiB transfer limit"
-            )
-        result["recordings"] = {
-            path.name: b64encode(path.read_bytes()).decode("ascii")
-            for path in recordings
-        }
+        result["recordings"] = publish_recordings(directory, exchange_id)
         return result

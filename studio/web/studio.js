@@ -141,6 +141,13 @@ async function playStream() {
 }
 function present(run) {
   active=run;
+  el('refinement').hidden = !Object.keys(files).every(name => run.files.includes(name));
+  el('revision-history').hidden = !run.revision;
+  if (run.revision) {
+    el('revision-request').textContent = 'Requested change: ' + run.revision.instruction;
+    el('revision-parent').href = '/#' + run.revision.parent_id;
+  }
+  el('model-details').hidden = false;
   const ready=run.replayable;
   const matched=ready && run.outcome==='matched';
   progress(ready?'complete':run.phase,!ready);
@@ -194,6 +201,9 @@ async function follow(id,restore) {
 }
 async function work(start) {
   active=null;
+  el('refinement').hidden = el('model-details').hidden = true;
+  el('model-details').open = false;
+  el('model-messages').replaceChildren();
   previewToken++;
   downloads();
   tab(false);
@@ -225,6 +235,53 @@ el('form').onsubmit=event=>{
     location.hash=run.id;
     await follow(run.id,false);
   });
+};
+el('model-details').ontoggle = async () => {
+  if (!el('model-details').open || !active) return;
+  const id = active.id;
+  const output = el('model-messages');
+  output.textContent = 'Loading model messages…';
+  try {
+    const {calls} = await (await request('/api/runs/' + id + '/model-messages')).json();
+    if (active?.id !== id) return;
+    output.replaceChildren();
+    if (!calls.length) output.textContent = 'No model messages recorded for this run.';
+    for (const [index, call] of calls.entries()) {
+      const entry = node('details');
+      entry.append(node('summary', 'Call ' + (index + 1) + ' · Attempt ' + call.attempt + ' · ' + call.stage));
+      for (const message of call.messages) {
+        entry.append(node('p', message.role), node('pre', message.content));
+      }
+      output.append(entry);
+    }
+  } catch (error) {
+    if (active?.id === id) output.textContent = error.message;
+  }
+};
+
+el('refine-form').onsubmit = async event => {
+  event.preventDefault();
+  const id = active.id;
+  const button = event.submitter;
+  button.disabled = true;
+  try {
+    const run = await (await request('/api/runs/' + id + '/refinements', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({instruction: el('refine-prompt').value})
+    })).json();
+    if (active?.id !== id) return;
+    el('refine-prompt').value = '';
+    location.hash = run.id;
+    work(() => follow(run.id, true));
+  } catch (error) {
+    if (active?.id === id) el('feedback').textContent = error.message;
+  } finally { button.disabled = false; }
+};
+el('revision-parent').onclick = event => {
+  event.preventDefault();
+  const id = active.revision.parent_id;
+  location.hash = id;
+  work(() => follow(id, true));
 };
 el('scenario').onclick=()=>preview('scenario.xosc');
 el('road').onclick=()=>preview('road.xodr');

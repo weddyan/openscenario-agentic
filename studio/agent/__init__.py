@@ -34,6 +34,7 @@ from studio.agent.placement import (
     named_counts,
     reconcile,
 )
+from studio.agent.revision import Revision
 from studio.retrieval import search, xml_reference
 from studio.retrieval.cards import reference
 from studio.settings import ATTEMPTS, DATA
@@ -61,7 +62,7 @@ def tool(service, name, **args):
     return asyncio.run(call_service(service, name, args))
 
 
-def new_run(prompt, threshold=None, *, options=None, worker_id=None):
+def new_run(prompt, threshold=None, *, options=None, worker_id=None, revision=None):
     if not prompt.strip() or len(prompt) > 8000:
         raise ValueError("Provide a description of 1–8000 characters")
     run = DATA / "runs" / uuid4().hex
@@ -72,6 +73,7 @@ def new_run(prompt, threshold=None, *, options=None, worker_id=None):
             "id": run.name,
             "worker_id": worker_id,
             "prompt": prompt,
+            "revision": revision,
             "stage": "queued",
             "events": [],
             "options": (options or Options()).model_dump(),
@@ -99,6 +101,7 @@ def generate(run: Path):
     state = json.loads((run / "status.json").read_text())
     prompt = state["prompt"]
     options = Options.model_validate(state.get("options", {}))
+    revision = state.get("revision")
     best = None
     draft_attempt = None
 
@@ -109,26 +112,63 @@ def generate(run: Path):
         )
         save(run, state)
 
+    def query(instruction, payload, output):
+        def record(messages):
+            state.setdefault("model_calls", []).append(
+                {
+                    "attempt": state["attempt"],
+                    "stage": state["stage"],
+                    "messages": messages,
+                }
+            )
+            save(run, state)
+
+        return ask(instruction, payload, output, on_messages=record)
+
     try:
         event("retrieve", "Finding relevant road and traffic examples")
-        refs = search(prompt, limit=1)
+        refs = search(revision["instruction"] if revision else prompt, limit=1)
         state["references"] = [{k: r[k] for k in ("path", "source")} for r in refs]
         context = {
             "request": prompt,
             "examples": [reference(r, prompt) for r in refs],
         }
-        raw = options.mode == "xml" or bool(
-            re.search(
-                r"\b(intersection|junction|roundabout|pedestrian|crosswalk|curved)\b", prompt, re.I
+        if revision:
+            context["revision"] = revision["instruction"]
+            base_files = {
+                name: (run / ("base-" + name)).read_text()
+                for name in ("scenario.xosc", "road.xodr")
+            }
+            context["base_files"] = {
+                name: xml
+                if len(xml) < 16000
+                else xml[:16000] + "\n[Excerpt. Use scoped edits to preserve the rest.]"
+                for name, xml in base_files.items()
+            }
+        raw = (
+            bool(revision)
+            or options.mode == "xml"
+            or bool(
+                re.search(
+                    r"\b(intersection|junction|roundabout|pedestrian|crosswalk|curved)\b",
+                    prompt,
+                    re.I,
+                )
             )
         )
-        crossing = options.mode == "auto" and supports_occluded_crossing(prompt)
-        lead_and_cross = options.mode == "auto" and supports_lead_and_cross_traffic(prompt)
-        junction = options.mode == "auto" and (supports_basic_junction(prompt) or lead_and_cross)
+        crossing = not revision and options.mode == "auto" and supports_occluded_crossing(prompt)
+        lead_and_cross = (
+            not revision and options.mode == "auto" and supports_lead_and_cross_traffic(prompt)
+        )
+        junction = (
+            not revision
+            and options.mode == "auto"
+            and (supports_basic_junction(prompt) or lead_and_cross)
+        )
         composed_example = crossing or junction
         requested_gaps = explicit_gaps(prompt)
         context["explicit_signed_offsets_m"] = requested_gaps
-        counts = named_counts(prompt)
+        counts = {} if revision else named_counts(prompt)
         context["minimum_traffic_by_kind"] = counts
         target = specificity_target(prompt)
         for attempt in range(1, max(1, min(ATTEMPTS, 20)) + 1):
@@ -140,7 +180,7 @@ def generate(run: Path):
                 braker = None
                 plan = None
                 if not raw and not composed_example:
-                    plan = ask(
+                    plan = query(
                         "Create a straight road plan for the original request. Each non-Ego vehicle gets "
                         "one traffic entry (lanes may be shared), with signed gap_m from Ego (ahead positive, "
                         "behind negative). Lane 1 is leftmost. Use 2 or 3 lanes unless the request needs more. "
@@ -153,7 +193,21 @@ def generate(run: Path):
                         Scene,
                     )
                     raw = plan.needs_full_xml
-                if crossing:
+                if revision:
+                    changes = query(
+                        "Revise the base scenario according to the latest instruction. Preserve unrelated XML. "
+                        "Prefer edits: XPath must match exactly one existing element and attribute in the "
+                        "original file. Begin absolute paths with /OpenSCENARIO or /OpenDRIVE. "
+                        "Use positions or entity names to disambiguate. OpenSCENARIO speeds "
+                        "are in m/s. For structural changes return the complete changed XML document in "
+                        "xosc or xodr and omit edits for that document. Omit an unchanged document. "
+                        "Apply repair feedback to the same original files.",
+                        context,
+                        Revision,
+                    )
+                    xosc, xodr = changes.apply(base_files)
+                    context["previous_revision"] = changes.model_dump(exclude_none=True)
+                elif crossing:
                     xosc, xodr = render_occluded_crossing()
                 elif junction:
                     xosc, xodr = render_basic_junction(lead_and_cross)
@@ -167,7 +221,7 @@ def generate(run: Path):
                     ]
                     context["xsd_types"] = schema_hints(options.version, set(words), symbols)
                     context["xml_references"] = [xml_reference(r, prompt) for r in refs]
-                    pair = ask(
+                    pair = query(
                         f"Generate complete standalone OpenSCENARIO {options.version} and OpenDRIVE 1.7 XML. "
                         "Use the full XML vocabulary for the requested topology, entities, triggers and actions. "
                         "Declare Ego first, inline entities, road.xodr and finite StopTrigger. "
@@ -189,9 +243,10 @@ def generate(run: Path):
                     (directory / name).write_text(xml)
                 draft_attempt = attempt
                 event("validate", "Checking the generated files")
-                xosc = configure(
-                    xosc, options, prompt, composed=plan is not None or composed_example
-                )
+                if not revision:
+                    xosc = configure(
+                        xosc, options, prompt, composed=plan is not None or composed_example
+                    )
                 (directory / "scenario.xosc").write_text(xosc)
                 versions = tool("validator", "validate", xosc=xosc, xodr=xodr)
                 if versions.get("OpenSCENARIO", options.version) != options.version:
@@ -223,7 +278,7 @@ def generate(run: Path):
                         Requirements(vehicle_count=len(plan.traffic) if plan else None), evidence
                     )
                 )
-                cut_in = apply_cut_in_lanes(None, prompt)
+                cut_in = None if revision else apply_cut_in_lanes(None, prompt)
                 if cut_in:
                     side, kind, start = cut_in
                     failures.extend(
@@ -268,12 +323,17 @@ def generate(run: Path):
                 candidate["failures"] = failures
                 if best["selected_attempt"] == attempt:
                     best = candidate.copy()
-                grade = ask(
+                grade = query(
                     "Rate how closely the independent observations match the original request. "
                     "Return score and one short plain-English sentence. Allow reasonable choices where "
-                    "the user left details open. Read actor roles, speeds, signed positions and timed "
+                    "the user left details open. For a revision, prioritize the latest requested changes. Read actor roles, speeds, signed positions and timed "
                     "maneuvers carefully. Positive gap means ahead. Mention material mismatches.",
-                    {"request": prompt, "observed": evidence, "execution_discrepancies": failures},
+                    {
+                        "request": prompt,
+                        "revision": revision,
+                        "observed": evidence,
+                        "execution_discrepancies": failures,
+                    },
                     Grade,
                 )
                 candidate.update(grade=grade.model_dump(), failures=failures)

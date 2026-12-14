@@ -2,13 +2,14 @@
 
 import json
 import os
+import shutil
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -29,6 +30,10 @@ capacity = threading.BoundedSemaphore(5)
 class RequestBody(BaseModel):
     options: Options = Field(default_factory=Options)
     prompt: str = Field(min_length=1, max_length=8000)
+
+
+class RefinementBody(BaseModel):
+    instruction: str = Field(min_length=1, max_length=4000)
 
 
 def run_path(run_id: UUID):
@@ -114,6 +119,7 @@ def result(run_id):
         lanes=sections[0]["right"] if actors and sections else 0,
         id=state["id"],
         prompt=state["prompt"],
+        revision=state.get("revision"),
         stage=state["stage"],
         outcome=outcome,
         confidence=confidence,
@@ -128,19 +134,50 @@ def result(run_id):
     )
 
 
-@app.post("/api/runs", status_code=202)
-def submit(body: RequestBody):
-    if not body.prompt.strip():
-        raise HTTPException(422, "Empty prompt")
+def enqueue(prompt, options, *, revision=None, source=None):
     if not capacity.acquire(blocking=False):
         raise HTTPException(429, "Worker queue is full")
     try:
-        run = new_run(body.prompt, options=body.options, worker_id=worker_id)
+        run = new_run(prompt, options=options, worker_id=worker_id, revision=revision)
+        if source is not None:
+            for name in sorted(XML_FILES):
+                shutil.copyfile(source / name, run / ("base-" + name))
         pool.submit(generate, run).add_done_callback(lambda future: capacity.release())
         return {"id": run.name}
     except Exception:
         capacity.release()
         raise
+
+
+@app.post("/api/runs", status_code=202)
+def submit(body: RequestBody):
+    if not body.prompt.strip():
+        raise HTTPException(422, "Empty prompt")
+    return enqueue(body.prompt, body.options)
+
+
+@app.post("/api/runs/{run_id}/refinements", status_code=202)
+def refine(run_id: UUID, body: RefinementBody):
+    instruction = body.instruction.strip()
+    if not instruction:
+        raise HTTPException(422, "Empty refinement")
+    directory, view = result(run_id)
+    if not XML_FILES.issubset(view["files"]):
+        raise HTTPException(409, "Both XML files are required")
+    return enqueue(
+        view["prompt"],
+        Options.model_validate(view["options"]),
+        revision={"parent_id": run_id.hex, "instruction": instruction},
+        source=directory,
+    )
+
+
+@app.get("/api/runs/{run_id}/model-messages")
+def model_messages(run_id: UUID):
+    state = json.loads((run_path(run_id) / "status.json").read_text())
+    return JSONResponse(
+        {"calls": state.get("model_calls", [])}, headers={"Cache-Control": "no-store"}
+    )
 
 
 @app.get("/api/runs/{run_id}")

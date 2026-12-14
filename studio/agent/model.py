@@ -19,7 +19,7 @@ class Grade(BaseModel, extra="forbid"):
     explanation: str = Field(min_length=1)
 
 
-def ask(instruction, payload, output):
+def ask(instruction, payload, output, *, on_messages=None):
     messages = [
         {
             "role": "system",
@@ -31,6 +31,8 @@ def ask(instruction, payload, output):
     ]
     token = os.getenv("STUDIO_API_KEY")
     headers = {"Authorization": f"Bearer {token}"} if token else {}
+    if on_messages is not None:
+        on_messages(messages)
     response = httpx.post(
         BASE_URL + "/chat/completions",
         headers=headers,
@@ -40,7 +42,7 @@ def ask(instruction, payload, output):
             "messages": messages,
             "temperature": 0,
             "max_tokens": 8192
-            if output is XmlPair
+            if output.__name__ in {"XmlPair", "Revision"}
             else 2048
             if output.__name__ == "Scene"
             else 512,

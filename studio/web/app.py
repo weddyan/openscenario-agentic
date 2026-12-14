@@ -2,7 +2,6 @@
 
 import json
 import os
-import shutil
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -16,7 +15,7 @@ from pydantic import BaseModel, Field
 from studio.agent import generate, new_run
 from studio.agent.options import Options
 from studio.settings import DATA
-from studio.simulation import simulator
+from studio.simulation import Esmini, simulator
 from studio.web import replay as embedded_replay
 
 app = FastAPI(title="Scenario Studio")
@@ -34,12 +33,6 @@ class RequestBody(BaseModel):
 
     options: Options = Field(default_factory=Options)
     prompt: str = Field(min_length=1, max_length=8000)
-
-
-class RefinementBody(BaseModel):
-    """Validated instruction body for a scenario revision."""
-
-    instruction: str = Field(min_length=1, max_length=4000)
 
 
 def run_path(run_id: UUID):
@@ -157,7 +150,6 @@ def result(run_id):
         lanes=sections[0]["right"] if actors and sections else 0,
         id=state["id"],
         prompt=state["prompt"],
-        revision=state.get("revision"),
         stage=state["stage"],
         outcome=outcome,
         confidence=confidence,
@@ -172,17 +164,12 @@ def result(run_id):
     )
 
 
-def enqueue(prompt, options, *, revision=None, source=None):
+def enqueue(prompt, options):
     """Queue a generation run and release worker capacity on failure."""
     if not capacity.acquire(blocking=False):
         raise HTTPException(429, "Worker queue is full")
     try:
-        run = new_run(
-            prompt, options=options, worker_id=worker_id, revision=revision
-        )
-        if source is not None:
-            for name in sorted(XML_FILES):
-                shutil.copyfile(source / name, run / ("base-" + name))
+        run = new_run(prompt, options=options, worker_id=worker_id)
         pool.submit(generate, run).add_done_callback(
             lambda future: capacity.release()
         )
@@ -198,23 +185,6 @@ def submit(body: RequestBody):
     if not body.prompt.strip():
         raise HTTPException(422, "Empty prompt")
     return enqueue(body.prompt, body.options)
-
-
-@app.post("/api/runs/{run_id}/refinements", status_code=202)
-def refine(run_id: UUID, body: RefinementBody):
-    """Queue a revision of a completed run's XML pair."""
-    instruction = body.instruction.strip()
-    if not instruction:
-        raise HTTPException(422, "Empty refinement")
-    directory, view = result(run_id)
-    if not XML_FILES.issubset(view["files"]):
-        raise HTTPException(409, "Both XML files are required")
-    return enqueue(
-        view["prompt"],
-        Options.model_validate(view["options"]),
-        revision={"parent_id": run_id.hex, "instruction": instruction},
-        source=directory,
-    )
 
 
 @app.get("/api/runs/{run_id}/model-messages")
@@ -275,7 +245,11 @@ def replay(run_id: UUID, request: Request):
             str(request.base_url).rstrip("/"),
         ):
             raise HTTPException(403)
-        simulator().replay(directory)
+        adapter = simulator()
+        if isinstance(adapter, Esmini):
+            adapter.open_scenario(directory)
+        else:
+            adapter.replay(directory)
         return {"opened": True}
     return {"uri": "scenario-studio://replay/" + run_id.hex}
 

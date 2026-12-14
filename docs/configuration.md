@@ -1,0 +1,29 @@
+# Configuration
+
+Environment variables are read when the process starts. Defaults shown here match the current implementation.
+
+| Setting                | Default                                                                                           | Description                                                                                              |
+|------------------------|---------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------|
+| `STUDIO_MODEL_URL`     | `http://127.0.0.1:11434/v1`                                                                       | Base URL for the OpenAI-compatible chat-completions API.                                                 |
+| `STUDIO_MODEL`         | `qwen2.5-coder:3b`                                                                                | Model name sent to the configured endpoint.                                                              |
+| `STUDIO_API_KEY`       | Unset                                                                                             | Optional bearer token for model providers that require one. Store it as a secret, not in source control. |
+| `STUDIO_JSON_MODE`     | Unset                                                                                             | Set to `object` for providers that support JSON-object output but not JSON Schema output.                |
+| `STUDIO_MODEL_TIMEOUT` | `60` seconds                                                                                      | Model request timeout; accepts a numeric number of seconds.                                              |
+| `STUDIO_SIM_TIMEOUT`   | `45` seconds                                                                                      | Simulator wall-clock timeout per attempt, in seconds.                                                    |
+| `STUDIO_ATTEMPTS`      | `3`                                                                                               | Repair/generation attempt budget; the effective range is 1–20.                                           |
+| `STUDIO_RUNTIME`       | `.runtime`                                                                                        | Runtime assets, including schemas and the simulator source checkout.                                     |
+| `STUDIO_DATA`          | `.studio`                                                                                         | Persistent index and run-data directory.                                                                 |
+| `ESMINI_BIN`           | `.runtime/mac/esmini-demo/bin/esmini` on macOS, `.runtime/linux/esmini-demo/bin/esmini` otherwise | Override the simulator executable path.                                                                  |
+| `STUDIO_RETRIEVER`     | `sqlite`                                                                                          | Retrieval backend name; third-party backends use the `scenario_studio.retrievers` entry point group.     |
+| `STUDIO_SIMULATOR`     | `esmini`                                                                                          | Simulator adapter name; third-party adapters use `scenario_studio.simulators`.                           |
+| `STUDIO_NATIVE_REPLAY` | Unset                                                                                             | Set to `1` only for loopback desktop use to launch native replay.                                        |
+| `STUDIO_SLOWDOWN_MIN`  | `1` km/h                                                                                          | Minimum accepted speed reduction for the built-in slight-slowdown check.                                 |
+| `STUDIO_SLOWDOWN_MAX`  | `15` km/h                                                                                         | Maximum accepted speed reduction for that check.                                                         |
+| `PYTHON`               | `python3`                                                                                         | Interpreter selected by bootstrap. Requires Python 3.11 or newer.                                        |
+| `PORT`                 | `8000` native / `8080` k3d                                                                        | Port used by `scripts/local.sh`; on k3d this is the host-side forwarded port.                            |
+
+The `scenario-studio web` command also accepts `--host` and `--port`; its defaults are `127.0.0.1` and `8000`. In Kubernetes, model settings are supplied through the `scenario-model` ConfigMap and `STUDIO_API_KEY` through the optional `scenario-model-key` Secret.
+
+For Ollama, set `STUDIO_MODEL_URL` to `http://127.0.0.1:11434/v1`; for another provider, use its OpenAI-compatible API base URL, typically ending in `/v1`. The application adds `/chat/completions` to the base URL. Set `STUDIO_API_KEY` only when the selected provider requires a bearer token.
+
+A model transport failure ends the current run. If simulation already produced a recording, the run retains it for review. Tune the model timeout for your endpoint and the simulator timeout for the size of your scenarios.

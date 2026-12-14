@@ -27,11 +27,36 @@ class InterfaceTests(unittest.TestCase):
             tool("validator", "validate", xosc=a, xodr=b)["OpenSCENARIO"], "1.2"
         )
 
+    def test_simulator_mcp_contract(self):
+        """Pass a persisted attempt through the actual stdio adapter."""
+        from studio.agent.mcp_client import StdioScenarioServices
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_id = uuid4().hex
+            directory = Path(tmp) / "runs" / run_id / "1"
+            directory.mkdir(parents=True)
+            xosc, xodr = render(
+                Highway(
+                    behavior="free_drive", lanes_per_direction=1, ego_kmh=50
+                )
+            )
+            (directory / "scenario.xosc").write_text(xosc)
+            (directory / "road.xodr").write_text(xodr)
+            prompt = "Ego drives alone at 50 km/h"
+            with patch.dict("os.environ", {"STUDIO_DATA": tmp}):
+                result = StdioScenarioServices().run_trace(
+                    run_id=run_id, attempt=1, prompt=prompt
+                )
+            self.assertEqual(result["prompt"], prompt)
+            self.assertTrue(result["evidence"]["motion"]["free_drive"])
+            self.assertEqual(result["evidence"]["road_sections"][0]["right"], 1)
+            self.assertTrue((directory / "replay.dat").is_file())
+
     def test_download_gate(self):
         """Reject downloads until a generated artifact is available."""
         with (
             tempfile.TemporaryDirectory() as tmp,
-            patch("studio.agent.DATA", Path(tmp)),
+            patch("studio.agent.run_store.DATA", Path(tmp)),
             patch("studio.web.app.DATA", Path(tmp)),
         ):
             run = new_run("test", 80)
@@ -61,7 +86,7 @@ class InterfaceTests(unittest.TestCase):
 
         with (
             tempfile.TemporaryDirectory() as tmp,
-            patch("studio.agent.DATA", Path(tmp)),
+            patch("studio.agent.run_store.DATA", Path(tmp)),
             patch("studio.web.app.DATA", Path(tmp)),
         ):
             run = new_run("example")

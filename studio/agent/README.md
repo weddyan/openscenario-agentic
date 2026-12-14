@@ -2,6 +2,19 @@
 
 The agent coordinates retrieval, model generation, validation, simulation, evidence checks, and repair. The CLI and web worker use the same agent and store each run under `STUDIO_DATA/runs/<run-id>/`.
 
+## Code boundaries
+
+| Module | Responsibility |
+| --- | --- |
+| [`pipeline.py`](pipeline.py) | Route selection, attempts, validation, and ranking results |
+| [`prompt_context.py`](prompt_context.py) | Original brief, compact references, and explicit constraints |
+| [`mcp_client.py`](mcp_client.py) | Service protocol and stdio transport |
+| [`run_store.py`](run_store.py) | Run creation and atomic status writes |
+
+Web and CLI callers can import `generate` and `new_run` from `studio.agent`.
+See [Prompt contribution](../../docs/contributing-prompts.md) and
+[MCP service contribution](../../docs/contributing-mcp.md) for examples.
+
 ## Run lifecycle
 
 For each attempt, the agent:
@@ -65,4 +78,4 @@ Model settings are read when the process starts. `STUDIO_MODEL_URL` selects the 
 
 The web workspace can display the exact model messages recorded for a run. They may contain the original brief, retrieved excerpts, generated XML, or repair diagnostics; protect them as run data.
 
-For the complete configuration list and installation commands, see the [top-level guide](../../README.md). For HTTP workflow and run-artifact behavior, see the [web workspace guide](../web/README.md).
+See [Configuration](../../docs/configuration.md) for model and timeout settings and [Installation](../../docs/install.md) for setup commands. For HTTP workflow and run-artifact behavior, see the [web workspace guide](../web/README.md).

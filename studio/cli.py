@@ -78,7 +78,7 @@ def main():
         result = analyze(args.trace, args.road.read_text())
     elif args.cmd == "simulate":
         from studio.agent import new_run
-        from studio.mcp_server import run_trace
+        from studio.simulation.service import run_trace
 
         run = new_run(args.prompt)
         attempt = run / "1"

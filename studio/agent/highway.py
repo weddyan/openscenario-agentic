@@ -113,7 +113,7 @@ def proximity(group, actor, action):
     )
 
 
-def render_scene(plan: Scene):
+def render_scene(plan: Scene, *, minimum_duration_s=0):
     """Compile a validated scene plan into OpenSCENARIO and OpenDRIVE XML."""
     ego = Vehicle(
         lane=plan.ego_lane,
@@ -141,6 +141,7 @@ def render_scene(plan: Scene):
         )
         + 5
     )
+    duration = max(duration, minimum_duration_s)
     origin = 10 - min(v.gap_m for v in vehicles)
     road = Element("OpenDRIVE")
     add(road, "header", revMajor=1, revMinor=7)

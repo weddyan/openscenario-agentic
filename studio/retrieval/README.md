@@ -55,7 +55,7 @@ Inspect a complete indexed document using its `doc_id`:
 scenario-studio document DOC_ID
 ```
 
-Document IDs are derived from the source identifier and relative path unless a sidecar supplies an ID. Use the command's JSON output or inspect the document through the retrieval API rather than assuming a corpus-specific ID.
+The indexed `doc_id` combines the repository identifier and relative file path. A sidecar `id` labels the example card.
 
 ## Ranking
 
@@ -66,7 +66,15 @@ Search combines:
 - curated term aliases for common language and protocol terminology; and
 - scenario/map compatibility and explicit road references.
 
-These are lexical features, not learned dense embeddings. The default search returns up to three scenario examples and one compatible map. The ranked examples and compact cards are passed to the agent.
+These are lexical features, not learned dense embeddings. The default search returns up to three scenario examples and one compatible map. The default agent requests up to one scenario and one compatible map for model context.
+
+## Verify a corpus contribution
+
+Run `search` with a brief using natural-language terms and another using the
+protocol terminology. Inspect the returned `source`, `path`, card, and road
+match. For runnable examples, validate the XML pair and simulate it against
+the claimed behavior. Record the simulator version and evidence only when
+you have them. [CLI reference](../../docs/cli.md)
 
 ## Add a retrieval backend
 
@@ -75,13 +83,15 @@ Implement a factory that returns an object with `ingest` and `search` methods:
 ```python
 from pathlib import Path
 
+from studio.retrieval import RetrievalHit
+
 
 class MyBackend:
     def ingest(self, root: Path, source: str) -> int:
         """Index a corpus and return the number of records stored."""
         ...
 
-    def search(self, prompt: str, limit: int) -> list[dict]:
+    def search(self, prompt: str, limit: int) -> list[RetrievalHit]:
         """Return ranked records with their source context."""
         ...
 
@@ -97,6 +107,6 @@ Register the factory in the backend package's `pyproject.toml`:
 my-backend = "my_package.retrieval:create_backend"
 ```
 
-Select it by setting `STUDIO_RETRIEVER=my-backend` before starting the application. Each search result should include `source`, `path`, `tags`, and `xml`; include `card`, `profile`, and `metadata` when available so citations, model context, and map selection retain their intended behavior. Preserve source identity and licensing information when transforming or rehosting corpora.
+Select it by setting `STUDIO_RETRIEVER=my-backend` before starting the application. Each [`RetrievalHit`](contracts.py) requires `source` and `path`. Include `xml` for a compact structural excerpt and `card`, `profile`, and `metadata` when available. External backends can supply `xosc_template` for full source XML. The agent bounds it before including it in a model request. The backend ranks hits and chooses the compatible map. Preserve source identity and licensing information when transforming or rehosting corpora.
 
-For configuration and the full local workflow, see the [top-level guide](../../README.md).
+See [Configuration](../../docs/configuration.md) for backend selection and [Installation](../../docs/install.md) to seed the stock corpora.

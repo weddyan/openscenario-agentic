@@ -3,25 +3,36 @@
 import json
 import re
 from pathlib import Path
-from tempfile import mkdtemp
+from tempfile import TemporaryDirectory, mkdtemp
 
 import httpx
 
-from studio.simulation import simulator
+from studio.simulation import Esmini, simulator
 
 CONFIG = Path.home() / ".config/scenario-studio/launcher.json"
 
 
 def launch(uri):
-    """Download a recorded run from the configured origin and open esmini."""
+    """Download the selected run from the configured origin and open esmini."""
     match = re.fullmatch(r"scenario-studio://replay/([a-f0-9]{32})/?", uri)
     if not match:
         raise ValueError("Invalid replay link")
     origin = json.loads(CONFIG.read_text())["origin"].rstrip("/")
-    directory = Path(mkdtemp(prefix="scenario-replay-"))
-    with httpx.Client(base_url=origin, timeout=30) as client:
-        for name in ("road.xodr", "replay.dat"):
-            response = client.get(f"/api/runs/{match[1]}/files/{name}")
-            response.raise_for_status()
-            (directory / name).write_bytes(response.content)
-    simulator().replay(directory)
+    adapter = simulator()
+
+    def download(directory, names):
+        with httpx.Client(base_url=origin, timeout=30) as client:
+            for name in names:
+                response = client.get(f"/api/runs/{match[1]}/files/{name}")
+                response.raise_for_status()
+                (directory / name).write_bytes(response.content)
+
+    if isinstance(adapter, Esmini):
+        with TemporaryDirectory(prefix="scenario-source-") as source:
+            directory = Path(source)
+            download(directory, ("scenario.xosc", "road.xodr"))
+            adapter.open_scenario(directory, wait=True)
+    else:
+        directory = Path(mkdtemp(prefix="scenario-replay-"))
+        download(directory, ("road.xodr", "replay.dat"))
+        adapter.replay(directory)

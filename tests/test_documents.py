@@ -3,8 +3,9 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from studio.retrieval import indexed_document, ingest
+from studio.retrieval import indexed_document, ingest, xml_reference
 from studio.validation import parse
 
 
@@ -54,3 +55,16 @@ class IngestionDocumentTests(unittest.TestCase):
                 .tag,
                 "Init",
             )
+
+    def test_external_backend_reference_does_not_read_sqlite(self):
+        """Use plugin-owned excerpts and templates with source metadata."""
+        hit = {
+            "source": "plugin",
+            "path": "example.xosc",
+            "metadata": {"source_repo": "external"},
+            "xml": "<Storyboard/>",
+        }
+        with patch.dict("os.environ", {"STUDIO_RETRIEVER": "external"}):
+            self.assertEqual(xml_reference(hit, "driving"), "<Storyboard/>")
+            hit["xosc_template"] = "<OpenSCENARIO/>"
+            self.assertEqual(xml_reference(hit, "driving"), "<OpenSCENARIO/>")

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """RAG, model generation, MCP validation and bounded repair."""
 
 import json

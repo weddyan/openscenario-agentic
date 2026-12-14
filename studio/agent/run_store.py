@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Persistent state for generation attempts."""
 
 import json

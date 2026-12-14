@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Simulation-backed regression tests for junction planning and constraints."""
 
 import tempfile

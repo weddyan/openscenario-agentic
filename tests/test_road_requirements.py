@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Regression coverage for independent road and duration requirements."""
 
 import tempfile

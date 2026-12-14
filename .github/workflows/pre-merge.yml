@@ -1,32 +1,71 @@
 name: pre-merge
 on: [push, pull_request]
+
+permissions:
+  contents: read
+
+env:
+  CI_PYTHON: '3.12.12'
+
 jobs:
-  test:
+  quick:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-python@v5.6.0
         with:
-          python-version: '3.12'
-      - name: Install system and shell-lint dependencies
+          python-version: ${{ env.CI_PYTHON }}
+      - name: Install pinned lint tools
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libgl1 \
-            libxrandr2 \
-            libxinerama1 \
-            libfontconfig1 \
-            shellcheck \
-            shfmt
-      - name: Install Ruff
-        run: python -m pip install ruff
-      - name: Lint Python
+          python -m pip install ruff==0.17.7 .
+          curl -fsSL --retry 3 https://github.com/koalaman/shellcheck/releases/download/v0.10.0/shellcheck-v0.10.0.linux.x86_64.tar.xz | tar -xJ -C "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/mvdan/sh/releases/download/v3.10.0/shfmt_v3.10.0_linux_amd64 -o "$RUNNER_TEMP/shfmt"
+          chmod +x "$RUNNER_TEMP/shfmt"
+          printf '%s\n' "$RUNNER_TEMP" "$RUNNER_TEMP/shellcheck-v0.10.0" >> "$GITHUB_PATH"
+      - name: Lint Python and shell
         run: |
           ruff check studio scripts tests
           ruff format --check studio scripts tests
-      - name: Lint and format shell scripts
-        run: |
           shellcheck scripts/*.sh deploy/*.sh
           shfmt -d -i 2 -ci scripts/*.sh deploy/*.sh
-      - run: bash scripts/bootstrap.sh
-      - run: .venv/bin/python -m unittest discover -s tests -v
+      - name: Asset-free unit tests
+        run: |
+          python -m unittest discover -s tests -p test_documents.py -v
+          python -m unittest discover -s tests -p test_model_messages.py -v
+          python -m unittest discover -s tests -v \
+            -k test_cloud_request -k test_timeout \
+            -k test_reject_corrupt_shared_recording \
+            -k test_replay_downloads_only_from_configured_origin
+
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: actions/setup-python@v5.6.0
+        with:
+          python-version: ${{ env.CI_PYTHON }}
+      - name: Install esmini runtime prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends git curl unzip perl libgl1 libxrandr2 libxinerama1 libfontconfig1 libstdc++6
+      - uses: ./.github/actions/scenario-regression
+        with:
+          diagnostics-name: fixed-cut-in-diagnostics
+
+  test-macos:
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - name: Install pinned Apple Silicon Python
+        run: |
+          test "$(uname -m)" = arm64
+          sw_vers
+          archive="$RUNNER_TEMP/cpython-3.12.16.tar.gz"
+          curl -fsSL --retry 3 'https://github.com/astral-sh/python-build-standalone/releases/download/20261211/cpython-3.12.16%2B20261211-aarch64-apple-darwin-install_only.tar.gz' -o "$archive"
+          printf '%s  %s\n' d23c2f686408b109ed02e3ad3aa23cbd7dcc2da2cc98b52a7992f1b368a74d97 "$archive" | shasum -a 256 -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/python/bin/python3.12" -V
+          printf 'PYTHON=%s\n' "$RUNNER_TEMP/python/bin/python3.12" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/scenario-regression
+        with:
+          diagnostics-name: fixed-cut-in-diagnostics-macos

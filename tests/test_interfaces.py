@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Contract tests for the MCP, HTTP, replay, and launcher interfaces."""
 
 import tempfile

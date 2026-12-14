@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Open an accepted run from a single operator-configured server."""
 
 import json

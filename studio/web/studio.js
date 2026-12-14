@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: MPL-2.0 */
+
 const el = id => document.getElementById(id);
 const examples = {
   'Mixed traffic': 'A bus cruises 45 m ahead of Ego in the left lane at 72 km/h. A truck trails Ego by 30 m in the right lane at 60 km/h. Ego stays in the middle lane at 65 km/h.',

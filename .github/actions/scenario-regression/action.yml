@@ -1,0 +1,30 @@
+name: Scenario regression
+description: Run the fixed cut-in and model-free suite with pinned esmini assets.
+inputs:
+  diagnostics-name:
+    description: Name of the fixed-fixture diagnostics artifact.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install project and pinned assets
+      shell: bash
+      run: bash scripts/bootstrap.sh
+    - name: Verify the shipped cut-in from recorded OSI
+      shell: bash
+      run: .venv/bin/python scripts/acceptance.py --fixed-cut-in .studio/ci-fixed-cut-in
+    - name: Retain fixed-fixture diagnostics on failure
+      if: failure()
+      uses: actions/upload-artifact@v4.6.2
+      with:
+        name: ${{ inputs.diagnostics-name }}
+        include-hidden-files: true
+        path: |
+          .studio/ci-fixed-cut-in/scenario.xosc
+          .studio/ci-fixed-cut-in/road.xodr
+          .studio/ci-fixed-cut-in/simulation.log
+          .studio/ci-fixed-cut-in/evidence.json
+        retention-days: 7
+    - name: Run model-free regression suite
+      shell: bash
+      run: .venv/bin/python -m unittest discover -s tests -v

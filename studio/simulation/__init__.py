@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Simulator plug-in contract and esmini implementation."""
 
 import os

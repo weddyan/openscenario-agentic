@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Publish and verify recordings through the shared artifact volume."""
 
 import hashlib

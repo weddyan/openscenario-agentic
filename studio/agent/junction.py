@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Compile straight-through traffic plans on the pinned NCAP intersection."""
 
 import math

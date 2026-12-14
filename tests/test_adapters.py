@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Compatibility tests for the CLI, model, and simulator adapters."""
 
 import io

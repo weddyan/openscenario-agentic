@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # Prepare pinned simulator and corpus assets under .runtime.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -18,10 +19,12 @@ checkout() {
 }
 checkout esmini-src esmini/esmini \
   fe1e40c850e74af28ba33f01fbe374ab083c09ca
-checkout alks openMSL/sl-3-1-osc-alks-scenarios \
-  b49dc1dd1750692502c3fc98436f19c6a16ee9f1
-checkout ncap vectorgrp/OSC-NCAP-scenarios \
-  15365d18bd7d1d6aff46c75938eddaf4325ac8f3
+if [[ "${2:-}" != --simulator-only ]]; then
+  checkout alks openMSL/sl-3-1-osc-alks-scenarios \
+    b49dc1dd1750692502c3fc98436f19c6a16ee9f1
+  checkout ncap vectorgrp/OSC-NCAP-scenarios \
+    15365d18bd7d1d6aff46c75938eddaf4325ac8f3
+fi
 platform=${1:-$(uname -s)}
 case "$platform" in
   Darwin)

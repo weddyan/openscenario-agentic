@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Single-worker web application with persistent per-run status."""
 
 import json

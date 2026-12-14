@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # Start the local model if needed, then serve the native or k3d workspace.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -14,7 +15,7 @@ esac
 if [[ "$mode" == k3d && "$action" == stop ]]; then
   exec bash deploy/k3d_down.sh
 fi
-if [[ "$mode" == native && ( "$action" == stop || "${STUDIO_MANAGED_NATIVE:-}" != 1 ) ]] ||
+if [[ "$mode" == native && ("$action" == stop || "${STUDIO_MANAGED_NATIVE:-}" != 1) ]] ||
   [[ "$mode" == k3d && "${STUDIO_MANAGED_K3D:-}" != 1 ]]; then
   exec "${PYTHON:-python3}" scripts/local-services.py "$mode" "$action"
 fi

@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
+
 """Exercise the API against measured behavior and downloaded artifacts."""
 
 import argparse
 import json
+import shutil
 import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,10 +14,16 @@ from uuid import UUID
 import httpx
 
 from studio.agent.checks import Requirements, verify
+from studio.simulation import Esmini
 from studio.simulation.analysis import analyze
 from studio.validation import validate
 
+UNSUPPORTED = "junction-turn"
 BRIEFS = {
+    UNSUPPORTED: (
+        "Make an urban four-way junction scenario. Ego must turn left "
+        "through the junction under traffic-light control."
+    ),
     "bus-deceleration": (
         "Ego cruises at 70 km/h. A bus starts 60 m ahead of Ego at 80 km/h "
         "and slows to 45 km/h after 4 seconds. A car starts 25 m behind Ego "
@@ -34,6 +43,52 @@ BRIEFS = {
         "the left car in the front is going to do a emergency break"
     ),
 }
+
+
+def check_fixed_cut_in(directory):
+    """Verify measured behavior from the shipped XML without a model."""
+    fixture = Path(__file__).resolve().parents[1] / "studio/retrieval/examples"
+    directory.mkdir(parents=True)
+    scenario = directory / "scenario.xosc"
+    road = directory / "road.xodr"
+    shutil.copyfile(fixture / "right-cut-in.xosc", scenario)
+    shutil.copyfile(fixture / "road.xodr", road)
+    road_xml = road.read_text()
+    versions = validate(scenario.read_text(), road_xml)
+    Esmini().run(directory)
+    evidence = analyze(directory / "trace.osi", road_xml)
+    (directory / "evidence.json").write_text(json.dumps(evidence, indent=2))
+    failures = verify(
+        Requirements(
+            behavior="cut_in",
+            vehicle_count=1,
+            lanes_per_direction=3,
+            motorway=True,
+            gap_m=100,
+            start_s=5,
+            side="right",
+            ego_kmh=100,
+            traffic_type="car",
+        ),
+        evidence,
+    )
+    motion = evidence["motion"]
+    if len(motion["actors"]) == 1:
+        actor = motion["actors"][0]
+        if any(
+            abs(actor[key] - 92) > 2 for key in ("initial_kmh", "final_kmh")
+        ):
+            failures.append("traffic speed must stay near 92 km/h")
+    if abs(motion["duration_s"] - 13) > 0.1:
+        failures.append("simulation duration")
+    if failures:
+        raise ValueError(f"Fixed cut-in failed: {failures}")
+    motion.pop("tracks")
+    return {
+        "versions": versions,
+        "evidence": evidence,
+        "directory": str(directory),
+    }
 
 
 def check_traffic(case, evidence):
@@ -109,12 +164,22 @@ def check(origin, timeout, run_id=None, case="cut-in"):
             response.raise_for_status()
             state = response.json()
             if state["stage"] == "failed":
+                if (
+                    case == UNSUPPORTED
+                    and state["summary"].startswith(
+                        "The junction planner cannot represent:"
+                    )
+                    and not state["files"]
+                ):
+                    return state
                 raise RuntimeError(state["summary"])
             if state["stage"] == "complete":
                 break
             time.sleep(2)
         else:
             raise TimeoutError("Acceptance deadline exceeded")
+        if case == UNSUPPORTED:
+            raise ValueError("The unsupported junction brief unexpectedly ran")
         expected = Requirements(
             behavior="cut_in",
             vehicle_count=1,
@@ -151,6 +216,12 @@ def check(origin, timeout, run_id=None, case="cut-in"):
             if case == "cut-in"
             else check_traffic(case, measured)
         )
+        if case == "cut-in" and any(
+            abs(actor["initial_kmh"] - 100) > 2
+            for actor in measured["motion"]["actors"]
+            if actor["vehicle"]
+        ):
+            failures.append("traffic initial speed")
         if failures:
             raise ValueError(f"Acceptance failed: {failures}")
         return state
@@ -164,10 +235,21 @@ if __name__ == "__main__":
         "--run-id", type=UUID, help="Resume verification of a submitted run"
     )
     parser.add_argument("--case", choices=["cut-in", *BRIEFS], default="cut-in")
+    parser.add_argument(
+        "--fixed-cut-in",
+        type=Path,
+        metavar="OUTPUT_DIR",
+        help="Run the shipped XML fixture without a model into a new directory",
+    )
     args = parser.parse_args()
+    result = (
+        check_fixed_cut_in(args.fixed_cut_in)
+        if args.fixed_cut_in is not None
+        else check(args.origin, args.timeout, args.run_id, args.case)
+    )
     print(
         json.dumps(
-            check(args.origin, args.timeout, args.run_id, args.case),
+            result,
             ensure_ascii=False,
             indent=2,
         )

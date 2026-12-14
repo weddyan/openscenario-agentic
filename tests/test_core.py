@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Integration and regression tests for core scenario workflows."""
 
 import struct

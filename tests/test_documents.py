@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Regression cases for corpus structures and serialized documents."""
 
 import tempfile

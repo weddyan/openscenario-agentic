@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Shared output settings for the CLI and web worker."""
 
 from typing import Literal

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Public entry points for scenario generation."""
 
 from studio.agent.mcp_client import call_service, tool

@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Validator and simulator MCP servers for stdio or Streamable HTTP."""
 
 import os

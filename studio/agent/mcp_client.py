@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Service boundary for scenario validation and simulation."""
 
 import asyncio

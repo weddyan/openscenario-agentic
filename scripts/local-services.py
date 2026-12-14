@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Supervise the services started by the local launcher."""
 
 import fcntl

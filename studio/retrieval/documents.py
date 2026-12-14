@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Deterministic protocol and topology documents derived from source XML."""
 
 import re

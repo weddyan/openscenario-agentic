@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: MPL-2.0
+
 """Validate the supported standalone XML profile before native execution."""
 
 from functools import lru_cache

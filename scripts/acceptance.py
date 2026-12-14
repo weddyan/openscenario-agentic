@@ -97,6 +97,7 @@ def check(origin, timeout, run_id=None, case="cut-in"):
             response = client.post("/api/runs", json={"prompt": prompt})
             response.raise_for_status()
             run_id = response.json()["id"]
+        # Use the same ID format for new and resumed runs.
         path = "/api/runs/" + UUID(str(run_id)).hex
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
@@ -129,6 +130,8 @@ def check(origin, timeout, run_id=None, case="cut-in"):
         detail = client.get(path + "/evidence")
         detail.raise_for_status()
         state.update(detail.json())
+        # Download the map before the OSI trace so it is available for analysis.
+        # Check the measured behavior independently of the server report.
         pair = []
         for name in ("scenario.xosc", "road.xodr", "trace.osi", "replay.dat"):
             response = client.get(path + "/files/" + name)

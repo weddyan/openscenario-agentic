@@ -40,15 +40,10 @@ tool's file lookup, validation, execution, and evidence handoff.
 
 ## Test locally
 
-After bootstrap, use the direct CLI to test the implementation and the
-interface tests to exercise the stdio boundary.
+After [bootstrap](install.md#install-python-dependencies-and-runtime-assets), use the [CLI reference](cli.md) for standalone validation, simulation, and starting the stdio servers. Run the interface tests to exercise the stdio boundary:
 
 ```bash
-scenario-studio validate scenario.xosc road.xodr
-scenario-studio simulate scenario.xosc road.xodr --prompt "Ego drives alone"
 .venv/bin/python -m unittest discover -s tests -p test_interfaces.py -v
 ```
 
-Start either tool server with `scenario-studio mcp validator` or
-`scenario-studio mcp simulator` when connecting an external stdio MCP
-client. Use a valid persisted attempt when calling `run_trace`.
+Use a valid persisted attempt when calling `run_trace` from an external MCP client.

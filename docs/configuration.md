@@ -24,6 +24,12 @@ Environment variables are read when the process starts. Defaults shown here matc
 
 The `scenario-studio web` command also accepts `--host` and `--port`; its defaults are `127.0.0.1` and `8000`. In Kubernetes, model settings are supplied through the `scenario-model` ConfigMap and `STUDIO_API_KEY` through the optional `scenario-model-key` Secret.
 
+## Model endpoint
+
 For Ollama, set `STUDIO_MODEL_URL` to `http://127.0.0.1:11434/v1`; for another provider, use its OpenAI-compatible API base URL, typically ending in `/v1`. The application adds `/chat/completions` to the base URL. Set `STUDIO_API_KEY` only when the selected provider requires a bearer token.
+
+A remote provider must support OpenAI-compatible chat completions and structured JSON output. For endpoints running outside the pod, follow the [deployment networking steps](../deploy/README.md#ports-restarts-and-remote-models).
+
+## Timeouts and failures
 
 A model transport failure ends the current run. If simulation already produced a recording, the run retains it for review. Tune the model timeout for your endpoint and the simulator timeout for the size of your scenarios.

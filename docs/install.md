@@ -1,16 +1,8 @@
 # Install and run locally
 
-## Supported ways to run it
+## Native prerequisites
 
-| Use                      | Prerequisites                                                                                                                      |
-|--------------------------|------------------------------------------------------------------------------------------------------------------------------------|
-| Native local development | Python 3.11 or newer, Git, `curl`, `unzip`, `shasum`, and a supported esmini runtime.                                              |
-| Default local model      | Ollama and enough disk/RAM for the selected model. The local launcher downloads `qwen2.5-coder:3b` if it is not already available. |
-| Remote model             | An OpenAI-compatible chat-completions endpoint and, if required, its API key.                                                      |
-| Local Kubernetes         | Docker, `k3d`, `kubectl`, plus either Ollama or a model endpoint reachable from the cluster.                                       |
-| Managed Kubernetes       | A Kubernetes cluster, a container registry, a writable `ReadWriteOnce` storage class, and a model endpoint reachable from the pod. |
-
-The commands below cover the native prerequisites and Ollama. For other supported versions and distributions, see the upstream [Python](https://www.python.org/downloads/), [Git](https://git-scm.com/downloads), [`curl`](https://curl.se/download.html), [`unzip`](https://infozip.sourceforge.net/UnZip.html), and [Ollama](https://ollama.com/download) instructions. Docker, k3d, and kubectl are optional and are only needed for a local Kubernetes deployment.
+Use Python 3.11 or newer, Git, curl, unzip, shasum, and a supported esmini runtime. Install Ollama if you plan to use a local model. For Docker and Kubernetes, follow the deployment guide for [macOS](../deploy/README.md#local-k3d-on-macos), [Linux](../deploy/README.md#local-k3d-on-linux), or a [managed cluster](../deploy/README.md#deploy-to-a-managed-kubernetes-cluster).
 
 ### macOS
 
@@ -21,15 +13,7 @@ These commands use Homebrew. If Homebrew is not installed, install it using its 
 brew install python@3.12 git curl unzip ollama
 ```
 
-For a local k3d cluster, install Docker Desktop and the Kubernetes tools, then start Docker Desktop:
-
-```bash
-brew install --cask docker
-brew install k3d kubectl
-open -a Docker
-```
-
-Wait for Docker Desktop to finish starting before creating the cluster. macOS includes `shasum`.
+macOS includes `shasum`.
 
 ### Ubuntu 24.04
 
@@ -48,21 +32,7 @@ Install Ollama using its official Linux installer:
 curl -fsSL https://ollama.com/install.sh | sh
 ```
 
-For a local k3d cluster, install Docker Engine, k3d, and kubectl:
-
-```bash
-sudo apt-get install -y docker.io snapd
-sudo systemctl enable --now docker
-sudo usermod -aG docker "$USER"
-curl -fsSL https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh | bash
-sudo snap install kubectl --classic
-```
-
-Sign out and back in after adding your user to the `docker` group; membership grants root-equivalent privileges. For other Linux distributions, use their package manager to install Python 3.11 or newer, Git, curl, unzip, Perl, and the simulator libraries. Follow the upstream [Docker](https://docs.docker.com/get-docker/), [`k3d`](https://k3d.io/stable/#installation), and [`kubectl`](https://kubernetes.io/docs/tasks/tools/) instructions if those packages are not available in your repositories.
-
-A remote model provider must expose an OpenAI-compatible chat-completions API and support structured JSON output.
-
-Native esmini is supported on macOS Apple Silicon and Linux x86-64. The Ubuntu command above installs the required native simulator libraries. The Linux container image can run the x86-64 esmini runtime on non-amd64 hosts using QEMU; use the container/k3d route rather than the native Linux runtime on an unsupported architecture.
+On other Linux distributions, use the system package manager to install the native prerequisites and simulator libraries. Native esmini supports macOS Apple Silicon and Linux x86-64. For Linux ARM64, see the [container deployment instructions](../deploy/README.md#local-k3d-on-linux).
 
 ## Install Python dependencies and runtime assets
 
@@ -91,8 +61,6 @@ source .venv/bin/activate
 scenario-studio --help
 ```
 
-If you are using a remote model instead of Ollama, set `STUDIO_MODEL_URL` and `STUDIO_MODEL` before starting a command or service. See [Configuration](configuration.md).
-
 ## Run a local Ollama model
 
 The default model is `qwen2.5-coder:3b`. The project launcher can start Ollama and download that model automatically when `STUDIO_MODEL_URL` is unset. To choose another installed Ollama model, set `STUDIO_MODEL` before starting the launcher.
@@ -116,32 +84,15 @@ Exit the interactive model prompt with Ctrl+D. Check that the local Ollama API i
 curl -fsS http://127.0.0.1:11434/api/tags
 ```
 
-To run the local web workspace, leave `STUDIO_MODEL_URL` unset so the launcher can manage Ollama, then run:
+## Start the native web workspace
+
+Leave `STUDIO_MODEL_URL` unset to let the launcher manage Ollama.
 
 ```bash
 unset STUDIO_MODEL_URL
-export STUDIO_MODEL=qwen2.5-coder:3b
 bash scripts/local.sh native
 ```
 
-For a manually managed Ollama server or another OpenAI-compatible endpoint, set the API base URL and model before running a CLI command or starting the web app:
+Open [the local workspace](http://127.0.0.1:8000). The launcher bootstraps missing assets and index data and enables native replay for loopback use. To change the port, run `PORT=8081 bash scripts/local.sh native`.
 
-```bash
-export STUDIO_MODEL_URL=http://127.0.0.1:11434/v1
-export STUDIO_MODEL=qwen2.5-coder:3b
-scenario-studio generate "A car follows a lead vehicle"
-```
-
-`STUDIO_MODEL_URL` is the API base URL: the application appends `/chat/completions`, so do not include that path in the value. The local Ollama endpoint does not require `STUDIO_API_KEY`; leave it unset. When `STUDIO_MODEL_URL` is set, `scripts/local.sh` assumes that endpoint and model are already running and available.
-
-The native app uses `http://127.0.0.1:11434/v1`. A k3d pod cannot use its own `127.0.0.1` to reach Ollama on the host; `deploy/k3d.sh` defaults to `http://host.docker.internal:11434/v1` for Docker Desktop. On Linux or another setup where that hostname does not resolve, set `STUDIO_MODEL_URL` to a host address reachable from the pod before starting `bash scripts/local.sh k3d`.
-
-To start the local browser workspace:
-
-```bash
-bash scripts/local.sh native
-```
-
-The script starts the configured local Ollama model when no `STUDIO_MODEL_URL` is set, bootstraps missing assets/index data, and serves the app at `http://127.0.0.1:8000` by default. It enables native replay, so keep this mode bound to loopback and do not expose it as a shared service. To set a different local port, use `PORT=8081 bash scripts/local.sh native`.
-
-See the [deployment guide](../deploy/README.md) for k3d and managed Kubernetes.
+For a manually managed Ollama server or a remote provider, [configure the model endpoint](configuration.md#model-endpoint) before launching. The local script expects a configured endpoint and model to be available.

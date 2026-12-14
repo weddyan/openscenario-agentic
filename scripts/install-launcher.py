@@ -31,6 +31,7 @@ def install(origin, binary):
     config = Path.home() / ".config/scenario-studio"
     config.mkdir(parents=True, exist_ok=True)
     (config / "launcher.json").write_text(json.dumps({"origin": origin}))
+    # Desktop handlers may start without the shell environment used at install time.
     wrapper = config / "launch"
     wrapper.write_text(
         "#!/bin/sh\nexport ESMINI_BIN="
@@ -61,6 +62,7 @@ def install(origin, binary):
                 CFBundleURLTypes=[{"CFBundleURLSchemes": ["scenario-studio"]}],
             )
             info.write_bytes(plistlib.dumps(meta))
+            # Sign after updating the bundle metadata with the URI scheme.
             subprocess.run(
                 ["codesign", "--force", "--sign", "-", bundle], check=True
             )

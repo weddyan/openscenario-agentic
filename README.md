@@ -270,9 +270,11 @@ optional `scenario-model-key` Secret.
 
 Contributions should include focused tests for behavior changes, update
 related documentation, and preserve the upstream license/attribution for any
-new data or code. Python is formatted and linted with Ruff using Google-style
-docstrings and an 80-column limit. The current unit-test command is shown
-above. For design boundaries and extension points, start with the
+new data or code. Python is linted and format-checked with Ruff using
+Google-style docstrings and an 80-column limit. Shell scripts are checked
+with ShellCheck and format-checked with shfmt using two-space indentation.
+The current unit-test command is shown above. For design boundaries and
+extension points, start with the
 [agent](studio/agent/README.md), [retrieval](studio/retrieval/README.md),
 [validator](studio/validation/README.md), and
 [simulation](studio/simulation/README.md) module guides.

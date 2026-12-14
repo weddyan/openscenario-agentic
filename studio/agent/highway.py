@@ -7,6 +7,8 @@ from pydantic import BaseModel, Field
 
 
 class Highway(BaseModel, extra="forbid"):
+    """Legacy one-maneuver request shape for straight highway scenarios."""
+
     behavior: Literal["cut_in", "following", "free_drive", "lead_braking"]
     lanes_per_direction: int = Field(ge=1, le=8)
     ego_kmh: float = Field(ge=1, le=250)
@@ -19,6 +21,8 @@ class Highway(BaseModel, extra="forbid"):
 
 
 class Action(BaseModel, extra="forbid"):
+    """A timed speed or lane change for one participant."""
+
     at_s: float = Field(default=0, ge=0, le=90)
     within_m: float | None = Field(default=None, gt=0, le=1000)
     relative_to: str = "Ego"
@@ -28,6 +32,8 @@ class Action(BaseModel, extra="forbid"):
 
 
 class Vehicle(BaseModel, extra="forbid", validate_assignment=True):
+    """A traffic participant with an initial state and timed actions."""
+
     kind: Literal["car", "bus", "truck"] = "car"
     lane: int = Field(ge=1, le=8)
     gap_m: float = Field(ge=-1000, le=1000)
@@ -36,6 +42,8 @@ class Vehicle(BaseModel, extra="forbid", validate_assignment=True):
 
 
 class Scene(BaseModel, extra="forbid"):
+    """A straight-road scene plan containing Ego and traffic."""
+
     needs_full_xml: bool = False
     lanes: int = Field(ge=1, le=8)
     ego_lane: int = Field(ge=1, le=8)
@@ -45,11 +53,17 @@ class Scene(BaseModel, extra="forbid"):
 
 
 def add(parent, tag, **attrs):
-    return SubElement(parent, tag, {key: str(value) for key, value in attrs.items()})
+    """Append an XML element with stringified attributes."""
+    return SubElement(
+        parent, tag, {key: str(value) for key, value in attrs.items()}
+    )
 
 
 def speed(parent, value, duration=0):
-    action = add(add(add(parent, "PrivateAction"), "LongitudinalAction"), "SpeedAction")
+    """Append an OpenSCENARIO speed action in metres per second."""
+    action = add(
+        add(add(parent, "PrivateAction"), "LongitudinalAction"), "SpeedAction"
+    )
     add(
         action,
         "SpeedActionDynamics",
@@ -57,20 +71,33 @@ def speed(parent, value, duration=0):
         dynamicsDimension="time",
         value=duration,
     )
-    add(add(action, "SpeedActionTarget"), "AbsoluteTargetSpeed", value=value / 3.6)
+    add(
+        add(action, "SpeedActionTarget"),
+        "AbsoluteTargetSpeed",
+        value=value / 3.6,
+    )
 
 
 def trigger(parent, name, t):
+    """Append a simulation-time trigger and return its condition group."""
     group = add(add(parent, name), "ConditionGroup")
     cond = add(group, "Condition", name=name, delay=0, conditionEdge="none")
-    add(add(cond, "ByValueCondition"), "SimulationTimeCondition", value=t, rule="greaterThan")
+    add(
+        add(cond, "ByValueCondition"),
+        "SimulationTimeCondition",
+        value=t,
+        rule="greaterThan",
+    )
     return group
 
 
 def proximity(group, actor, action):
+    """Add a longitudinal distance trigger between two named actors."""
     if actor == action.relative_to:
         raise ValueError("A proximity condition needs two different entities")
-    condition = add(group, "Condition", name="Proximity", delay=0, conditionEdge="none")
+    condition = add(
+        group, "Condition", name="Proximity", delay=0, conditionEdge="none"
+    )
     by = add(condition, "ByEntityCondition")
     entities = add(by, "TriggeringEntities", triggeringEntitiesRule="any")
     add(entities, "EntityRef", entityRef=actor)
@@ -87,25 +114,52 @@ def proximity(group, actor, action):
 
 
 def render_scene(plan: Scene):
-    ego = Vehicle(lane=plan.ego_lane, gap_m=0, speed_kmh=plan.ego_kmh, actions=plan.ego_actions)
+    """Compile a validated scene plan into OpenSCENARIO and OpenDRIVE XML."""
+    ego = Vehicle(
+        lane=plan.ego_lane,
+        gap_m=0,
+        speed_kmh=plan.ego_kmh,
+        actions=plan.ego_actions,
+    )
     vehicles = [ego, *plan.traffic]
     actions = [a for v in vehicles for a in v.actions]
     if any(v.lane > plan.lanes for v in vehicles) or any(
         a.lane and a.lane > plan.lanes for a in actions
     ):
-        raise ValueError("Lane numbers must be between 1 (leftmost) and the number of lanes")
+        raise ValueError(
+            "Lane numbers must be between 1 (leftmost) and the number of lanes"
+        )
     if any(a.lane is None and a.speed_kmh is None for a in actions):
         raise ValueError("Each timed action needs a speed or lane target")
     duration = (
-        max((a.at_s + a.duration_s + (30 if a.within_m else 0) for a in actions), default=5) + 5
+        max(
+            (
+                a.at_s + a.duration_s + (30 if a.within_m else 0)
+                for a in actions
+            ),
+            default=5,
+        )
+        + 5
     )
     origin = 10 - min(v.gap_m for v in vehicles)
     road = Element("OpenDRIVE")
     add(road, "header", revMajor=1, revMinor=7)
-    length = origin + max(v.gap_m for v in vehicles) + 250 / 3.6 * duration + 200
-    segment = add(road, "road", name="Highway", length=length, id=1, junction=-1)
+    length = (
+        origin + max(v.gap_m for v in vehicles) + 250 / 3.6 * duration + 200
+    )
+    segment = add(
+        road, "road", name="Highway", length=length, id=1, junction=-1
+    )
     add(segment, "type", s=0, type="motorway")
-    geom = add(add(segment, "planView"), "geometry", s=0, x=0, y=0, hdg=0, length=length)
+    geom = add(
+        add(segment, "planView"),
+        "geometry",
+        s=0,
+        x=0,
+        y=0,
+        hdg=0,
+        length=length,
+    )
     add(geom, "line")
     section = add(add(segment, "lanes"), "laneSection", s=0)
     for name, ids in [
@@ -115,7 +169,13 @@ def render_scene(plan: Scene):
     ]:
         side = add(section, name)
         for i in ids:
-            lane = add(side, "lane", id=i, type="driving" if i else "none", level="false")
+            lane = add(
+                side,
+                "lane",
+                id=i,
+                type="driving" if i else "none",
+                level="false",
+            )
             if i:
                 add(lane, "width", sOffset=0, a=3.6, b=0, c=0, d=0)
             add(
@@ -146,7 +206,10 @@ def render_scene(plan: Scene):
         name = "Ego" if index == 0 else f"Traffic{index}"
         kind, lane, s, kmh = v.kind, -v.lane, origin + v.gap_m, v.speed_kmh
         vehicle = add(
-            add(entities, "ScenarioObject", name=name), "Vehicle", name=name, vehicleCategory=kind
+            add(entities, "ScenarioObject", name=name),
+            "Vehicle",
+            name=name,
+            vehicleCategory=kind,
         )
         box = add(vehicle, "BoundingBox")
         add(box, "Center", x=1.4, y=0, z=0.75)
@@ -157,7 +220,13 @@ def render_scene(plan: Scene):
             length=4.5 if kind == "car" else 10,
             height=1.5 if kind == "car" else 3,
         )
-        add(vehicle, "Performance", maxSpeed=80, maxAcceleration=8, maxDeceleration=10)
+        add(
+            vehicle,
+            "Performance",
+            maxSpeed=80,
+            maxAcceleration=8,
+            maxDeceleration=10,
+        )
         axles = add(vehicle, "Axles")
         for axle, x in [("FrontAxle", 2.8), ("RearAxle", 0)]:
             add(
@@ -171,17 +240,29 @@ def render_scene(plan: Scene):
             )
         add(vehicle, "Properties")
         private = add(init, "Private", entityRef=name)
-        pos = add(add(add(private, "PrivateAction"), "TeleportAction"), "Position")
+        pos = add(
+            add(add(private, "PrivateAction"), "TeleportAction"), "Position"
+        )
         add(pos, "LanePosition", roadId=1, laneId=lane, s=s, offset=0)
         speed(private, kmh)
     act = add(add(board, "Story", name="Highway"), "Act", name="Drive")
-    scheduled = [(index, action) for index, v in enumerate(vehicles) for action in v.actions]
+    scheduled = [
+        (index, action)
+        for index, v in enumerate(vehicles)
+        for action in v.actions
+    ]
     if not scheduled:
         scheduled = [(0, Action(at_s=0, speed_kmh=plan.ego_kmh))]
     for number, (index, action) in enumerate(scheduled):
         name = "Ego" if index == 0 else f"Traffic{index}"
-        group = add(act, "ManeuverGroup", name=f"Group{number}", maximumExecutionCount=1)
-        add(add(group, "Actors", selectTriggeringEntities="false"), "EntityRef", entityRef=name)
+        group = add(
+            act, "ManeuverGroup", name=f"Group{number}", maximumExecutionCount=1
+        )
+        add(
+            add(group, "Actors", selectTriggeringEntities="false"),
+            "EntityRef",
+            entityRef=name,
+        )
         event = add(
             add(group, "Maneuver", name=f"Maneuver{number}"),
             "Event",
@@ -189,10 +270,17 @@ def render_scene(plan: Scene):
             priority="overwrite",
         )
         if action.speed_kmh is not None:
-            speed(add(event, "Action", name=f"Speed{number}"), action.speed_kmh, action.duration_s)
+            speed(
+                add(event, "Action", name=f"Speed{number}"),
+                action.speed_kmh,
+                action.duration_s,
+            )
         if action.lane is not None:
             lateral = add(
-                add(add(event, "Action", name=f"Lane{number}"), "PrivateAction"), "LateralAction"
+                add(
+                    add(event, "Action", name=f"Lane{number}"), "PrivateAction"
+                ),
+                "LateralAction",
             )
             change = add(lateral, "LaneChangeAction")
             add(
@@ -202,13 +290,20 @@ def render_scene(plan: Scene):
                 value=action.duration_s,
                 dynamicsDimension="time",
             )
-            add(add(change, "LaneChangeTarget"), "AbsoluteTargetLane", value=-action.lane)
+            add(
+                add(change, "LaneChangeTarget"),
+                "AbsoluteTargetLane",
+                value=-action.lane,
+            )
         conditions = trigger(event, "StartTrigger", action.at_s)
         if action.within_m is not None:
             proximity(conditions, name, action)
     trigger(act, "StartTrigger", 0)
     trigger(board, "StopTrigger", duration)
-    return tuple(tostring(doc, encoding="unicode", pretty_print=True) for doc in (root, road))
+    return tuple(
+        tostring(doc, encoding="unicode", pretty_print=True)
+        for doc in (root, road)
+    )
 
 
 def render(spec: Highway):
@@ -259,6 +354,9 @@ def render(spec: Highway):
             )
     return render_scene(
         Scene(
-            lanes=spec.lanes_per_direction, ego_lane=ego_lane, ego_kmh=spec.ego_kmh, traffic=traffic
+            lanes=spec.lanes_per_direction,
+            ego_lane=ego_lane,
+            ego_kmh=spec.ego_kmh,
+            traffic=traffic,
         )
     )

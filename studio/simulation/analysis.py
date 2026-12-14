@@ -11,11 +11,19 @@ from studio.validation import parse
 
 
 class Analyzer(Protocol):
-    def observe(self, frame) -> None: ...
-    def result(self) -> dict: ...
+    """Interface for streaming analyzers of OSI ground-truth frames."""
+
+    def observe(self, frame) -> None:
+        """Consume one OSI ground-truth frame."""
+        ...
+
+    def result(self) -> dict:
+        """Return the accumulated evidence dictionary."""
+        ...
 
 
 def frames(path):
+    """Yield parsed ground-truth messages from a length-prefixed OSI trace."""
     bindings = str(SOURCE / "scripts")
     if bindings not in sys.path:
         sys.path.insert(0, bindings)
@@ -35,7 +43,10 @@ def frames(path):
 
 
 class Motion:
+    """Accumulate actor trajectories and maneuver evidence from OSI frames."""
+
     def __init__(self):
+        """Initialize per-actor state and compact trajectory storage."""
         self.host = None
         self.actors = {}
         self.previous_lanes = {}
@@ -46,10 +57,13 @@ class Motion:
         self.start = self.last = None
 
     def observe(self, frame):
+        """Update actor state from one ground-truth frame."""
         t = frame.timestamp.seconds + frame.timestamp.nanos / 1e9
         if frame.HasField("host_vehicle_id"):
             self.host = frame.host_vehicle_id.value
-        ego = next((o for o in frame.moving_object if o.id.value == self.host), None)
+        ego = next(
+            (o for o in frame.moving_object if o.id.value == self.host), None
+        )
         if ego is None:
             return
         if self.last is not None and t < self.last:
@@ -57,9 +71,11 @@ class Motion:
         self.last = t
         if self.start is None:
             self.start = t
-            self.ego_speed = 3.6 * math.hypot(ego.base.velocity.x, ego.base.velocity.y)
+            self.ego_speed = 3.6 * math.hypot(
+                ego.base.velocity.x, ego.base.velocity.y
+            )
         self.samples += 1
-        # Keep a compact 5 Hz observation series for time-scoped actor checks.
+        # Keep a compact 5 Hz series for time-scoped actor checks.
         names = {}
         for obj in frame.moving_object:
             name = next(
@@ -79,7 +95,13 @@ class Motion:
                         round(t, 3),
                         round(obj.base.position.x, 2),
                         round(obj.base.position.y, 2),
-                        round(3.6 * math.hypot(obj.base.velocity.x, obj.base.velocity.y), 2),
+                        round(
+                            3.6
+                            * math.hypot(
+                                obj.base.velocity.x, obj.base.velocity.y
+                            ),
+                            2,
+                        ),
                     ]
                 )
         yaw = ego.base.orientation.yaw
@@ -92,18 +114,26 @@ class Motion:
             )
             gap = dx * math.cos(yaw) + dy * math.sin(yaw)
             lateral = -dx * math.sin(yaw) + dy * math.cos(yaw)
-            velocity = 3.6 * math.hypot(obj.base.velocity.x, obj.base.velocity.y)
+            velocity = 3.6 * math.hypot(
+                obj.base.velocity.x, obj.base.velocity.y
+            )
             traffic_lanes = {lane.value for lane in obj.assigned_lane_id}
             ego_lanes = {lane.value for lane in ego.assigned_lane_id}
             same = bool(traffic_lanes & ego_lanes)
-            previous_traffic, previous_ego = self.previous_lanes.get(obj.id.value, (set(), set()))
+            previous_traffic, previous_ego = self.previous_lanes.get(
+                obj.id.value, (set(), set())
+            )
             # The traffic vehicle must enter a lane that Ego already occupied.
-            # Relative displacement by itself also occurs when only Ego changes lanes.
-            entered_ego_lane = bool((traffic_lanes - previous_traffic) & previous_ego & ego_lanes)
+            # Relative displacement also occurs when Ego alone changes lanes.
+            entered_ego_lane = bool(
+                (traffic_lanes - previous_traffic) & previous_ego & ego_lanes
+            )
             self.previous_lanes[obj.id.value] = traffic_lanes, ego_lanes
             vehicle = obj.type == obj.TYPE_VEHICLE
             kind = (
-                obj.vehicle_classification.Type.Name(obj.vehicle_classification.type)
+                obj.vehicle_classification.Type.Name(
+                    obj.vehicle_classification.type
+                )
                 .lower()
                 .removeprefix("type_")
             )
@@ -119,18 +149,27 @@ class Motion:
                     "hard_braking_s": 0.0,
                     "initial_gap_m": round(gap, 2),
                     "initial_lateral_m": lateral,
-                    "side": "right" if lateral < -1 else "left" if lateral > 1 else "same",
+                    "side": "right"
+                    if lateral < -1
+                    else "left"
+                    if lateral > 1
+                    else "same",
                     "initial_kmh": velocity,
                     "final_kmh": velocity,
                     "start_s": None,
                     "began_same_lane": same,
-                    "lane_known": bool(obj.assigned_lane_id and ego.assigned_lane_id),
+                    "lane_known": bool(
+                        obj.assigned_lane_id and ego.assigned_lane_id
+                    ),
                     "cut_in": False,
                     "always_ahead_same": True,
                     "entered_s": None,
                 },
             )
-            if actor["start_s"] is None and abs(lateral - actor["initial_lateral_m"]) > 0.1:
+            if (
+                actor["start_s"] is None
+                and abs(lateral - actor["initial_lateral_m"]) > 0.1
+            ):
                 actor["start_s"] = round(t, 2)
             if (
                 actor["lane_known"]
@@ -143,13 +182,20 @@ class Motion:
                 if actor["entered_s"] is None:
                     actor["entered_s"] = round(t, 2)
             actor["always_ahead_same"] &= same and gap > 0
-            previous_t, previous_kmh = self.previous_speed.get(obj.id.value, (t, velocity))
+            previous_t, previous_kmh = self.previous_speed.get(
+                obj.id.value, (t, velocity)
+            )
             if t > previous_t:
-                deceleration = (previous_kmh - velocity) / (3.6 * (t - previous_t))
+                deceleration = (previous_kmh - velocity) / (
+                    3.6 * (t - previous_t)
+                )
                 actor["peak_deceleration_mps2"] = max(
                     actor["peak_deceleration_mps2"], round(deceleration, 2)
                 )
-                if deceleration >= 0.3 and actor["deceleration_start_s"] is None:
+                if (
+                    deceleration >= 0.3
+                    and actor["deceleration_start_s"] is None
+                ):
                     actor["deceleration_start_s"] = round(t - self.start, 2)
                 if deceleration >= 5:
                     actor["hard_braking_s"] += t - previous_t
@@ -157,23 +203,29 @@ class Motion:
             actor["final_kmh"] = velocity
 
     def result(self):
+        """Return measured motion evidence or raise for an unusable trace."""
         if self.samples < 2 or self.last <= self.start:
             raise ValueError("Insufficient OSI ground truth")
         for a in self.actors.values():
             a["slowdown_kmh"] = round(a["initial_kmh"] - a["final_kmh"], 2)
-            a["following"] = a["always_ahead_same"] and self.last - self.start >= 1
+            a["following"] = (
+                a["always_ahead_same"] and self.last - self.start >= 1
+            )
         return {
             "samples": self.samples,
             "tracks": self.tracks,
             "duration_s": self.last - self.start,
             "ego_kmh": round(self.ego_speed, 2),
-            "vehicle_count_excluding_ego": sum(a["vehicle"] for a in self.actors.values()),
+            "vehicle_count_excluding_ego": sum(
+                a["vehicle"] for a in self.actors.values()
+            ),
             "free_drive": not self.actors,
             "actors": list(self.actors.values()),
         }
 
 
 def analyze(trace, road):
+    """Run registered analyzers and attach road-section metadata."""
     observers = {"motion": Motion()}
     for ep in entry_points(group="scenario_studio.analyzers"):
         observers[ep.name] = ep.load()()

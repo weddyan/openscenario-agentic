@@ -21,22 +21,29 @@ from studio.web import replay as embedded_replay
 
 app = FastAPI(title="Scenario Studio")
 if embedded_replay.available():
-    app.mount("/novnc", StaticFiles(directory=embedded_replay.NOVNC), name="novnc")
+    app.mount(
+        "/novnc", StaticFiles(directory=embedded_replay.NOVNC), name="novnc"
+    )
 pool = ThreadPoolExecutor(max_workers=1)
 worker_id = uuid4().hex
 capacity = threading.BoundedSemaphore(5)
 
 
 class RequestBody(BaseModel):
+    """Validated request body for a new scenario generation run."""
+
     options: Options = Field(default_factory=Options)
     prompt: str = Field(min_length=1, max_length=8000)
 
 
 class RefinementBody(BaseModel):
+    """Validated instruction body for a scenario revision."""
+
     instruction: str = Field(min_length=1, max_length=4000)
 
 
 def run_path(run_id: UUID):
+    """Return a run directory or raise when its persisted status is absent."""
     path = DATA / "runs" / run_id.hex
     if not (path / "status.json").is_file():
         raise HTTPException(404, "Unknown run")
@@ -47,9 +54,12 @@ XML_FILES = {"scenario.xosc", "road.xodr"}
 
 
 def result(run_id):
+    """Build the public status view and locate available run artifacts."""
     path = run_path(run_id)
     state = json.loads((path / "status.json").read_text())
-    interrupted = state.get("worker_id") not in (None, worker_id) and state["stage"] not in (
+    interrupted = state.get("worker_id") not in (None, worker_id) and state[
+        "stage"
+    ] not in (
         "failed",
         "complete",
     )
@@ -62,17 +72,27 @@ def result(run_id):
     )
     attempt = state.get("selected_attempt", state.get("attempt"))
     directory = (
-        path / str(attempt) if attempt and state["stage"] in ("failed", "complete") else None
+        path / str(attempt)
+        if attempt and state["stage"] in ("failed", "complete")
+        else None
     )
-    files = sorted(n for n in XML_FILES if directory and (directory / n).is_file())
+    files = sorted(
+        n for n in XML_FILES if directory and (directory / n).is_file()
+    )
     replayable = bool(
         directory
         and state.get("replayable", complete or legacy_recording)
-        and all((directory / f).is_file() for f in ("road.xodr", "replay.dat", "trace.osi"))
+        and all(
+            (directory / f).is_file()
+            for f in ("road.xodr", "replay.dat", "trace.osi")
+        )
     )
     if replayable:
         files += ["trace.osi", "replay.dat"]
-    outcome = state.get("outcome", "matched" if complete else "review" if replayable else "failed")
+    outcome = state.get(
+        "outcome",
+        "matched" if complete else "review" if replayable else "failed",
+    )
     grade = state.get("grade") or {}
     score = grade.get("score")
     confidence = (
@@ -96,21 +116,30 @@ def result(run_id):
         summary = "Visual review recommended. " + state["failures"][0]
     if state["stage"] == "failed" and not replayable:
         summary = (
-            "Simulation did not finish. Inspect the draft XML or revise your brief."
+            "Simulation did not finish. Inspect the draft XML or "
+            "revise your brief."
             if files
-            else "No files were generated. Check the model connection and try again."
+            else "No files were generated. Check the model connection "
+            "and try again."
         )
     diagnostic = state.get("diagnostic", "")
-    if not replayable and diagnostic.startswith("The junction planner cannot represent:"):
+    if not replayable and diagnostic.startswith(
+        "The junction planner cannot represent:"
+    ):
         summary = diagnostic[:400]
     if state.get("model_unavailable"):
         summary = (
-            "The simulation finished. The model was unavailable for confidence scoring."
+            "The simulation finished. The model was unavailable for "
+            "confidence scoring."
             if replayable
-            else "The model timed out or rejected the request. This run ended and released the worker."
+            else "The model timed out or rejected the request. This run "
+            "ended and released the worker."
         )
     if interrupted:
-        summary = "The worker restarted during this run. Review any saved files or generate again."
+        summary = (
+            "The worker restarted during this run. Review any saved files "
+            "or generate again."
+        )
     measured = state.get("evidence") or {}
     sections = measured.get("road_sections", [])
     actors = measured.get("observed_actors", [])
@@ -144,14 +173,19 @@ def result(run_id):
 
 
 def enqueue(prompt, options, *, revision=None, source=None):
+    """Queue a generation run and release worker capacity on failure."""
     if not capacity.acquire(blocking=False):
         raise HTTPException(429, "Worker queue is full")
     try:
-        run = new_run(prompt, options=options, worker_id=worker_id, revision=revision)
+        run = new_run(
+            prompt, options=options, worker_id=worker_id, revision=revision
+        )
         if source is not None:
             for name in sorted(XML_FILES):
                 shutil.copyfile(source / name, run / ("base-" + name))
-        pool.submit(generate, run).add_done_callback(lambda future: capacity.release())
+        pool.submit(generate, run).add_done_callback(
+            lambda future: capacity.release()
+        )
         return {"id": run.name}
     except Exception:
         capacity.release()
@@ -160,6 +194,7 @@ def enqueue(prompt, options, *, revision=None, source=None):
 
 @app.post("/api/runs", status_code=202)
 def submit(body: RequestBody):
+    """Create a new generation run from a browser request."""
     if not body.prompt.strip():
         raise HTTPException(422, "Empty prompt")
     return enqueue(body.prompt, body.options)
@@ -167,6 +202,7 @@ def submit(body: RequestBody):
 
 @app.post("/api/runs/{run_id}/refinements", status_code=202)
 def refine(run_id: UUID, body: RefinementBody):
+    """Queue a revision of a completed run's XML pair."""
     instruction = body.instruction.strip()
     if not instruction:
         raise HTTPException(422, "Empty refinement")
@@ -183,19 +219,23 @@ def refine(run_id: UUID, body: RefinementBody):
 
 @app.get("/api/runs/{run_id}/model-messages")
 def model_messages(run_id: UUID):
+    """Return recorded model request messages without caching."""
     state = json.loads((run_path(run_id) / "status.json").read_text())
     return JSONResponse(
-        {"calls": state.get("model_calls", [])}, headers={"Cache-Control": "no-store"}
+        {"calls": state.get("model_calls", [])},
+        headers={"Cache-Control": "no-store"},
     )
 
 
 @app.get("/api/runs/{run_id}")
 def status(run_id: UUID):
+    """Return the public status for one run."""
     return result(run_id)[1]
 
 
 @app.get("/api/runs/{run_id}/evidence")
 def evidence(run_id: UUID):
+    """Return measured evidence and assessment failures for one run."""
     state = json.loads((run_path(run_id) / "status.json").read_text())
     return {
         "evidence": state.get("evidence"),
@@ -206,6 +246,7 @@ def evidence(run_id: UUID):
 
 @app.get("/api/runs/{run_id}/files/{name}")
 def artifact(run_id: UUID, name: str):
+    """Download an available XML, replay, or trace artifact."""
     if name not in XML_FILES | {"replay.dat", "trace.osi"}:
         raise HTTPException(404)
     directory, view = result(run_id)
@@ -221,11 +262,15 @@ def artifact(run_id: UUID, name: str):
 
 @app.post("/api/runs/{run_id}/replay")
 def replay(run_id: UUID, request: Request):
+    """Launch a local replay or return the configured launcher URI."""
     directory, view = result(run_id)
     if not view["replayable"]:
         raise HTTPException(409, "No runnable recording")
     if os.getenv("STUDIO_NATIVE_REPLAY") == "1":
-        if request.client.host not in ("127.0.0.1", "::1") or request.headers.get("origin") not in (
+        if request.client.host not in (
+            "127.0.0.1",
+            "::1",
+        ) or request.headers.get("origin") not in (
             None,
             str(request.base_url).rstrip("/"),
         ):
@@ -237,6 +282,7 @@ def replay(run_id: UUID, request: Request):
 
 @app.websocket("/api/runs/{run_id}/stream")
 async def replay_stream(websocket: WebSocket, run_id: UUID):
+    """Serve an embedded replay only to same-origin clients."""
     origin = websocket.headers.get("origin")
     host = websocket.headers.get("host")
     if origin not in {f"http://{host}", f"https://{host}"}:
@@ -255,11 +301,13 @@ async def replay_stream(websocket: WebSocket, run_id: UUID):
 
 @app.get("/", include_in_schema=False)
 def workspace():
+    """Serve the browser workspace page."""
     return FileResponse(Path(__file__).with_name("index.html"))
 
 
 @app.get("/{asset}", include_in_schema=False)
 def static_asset(asset: str):
+    """Serve a whitelisted static workspace asset."""
     if asset not in {"studio.css", "studio.js"}:
         raise HTTPException(404)
     return FileResponse(Path(__file__).with_name(asset))

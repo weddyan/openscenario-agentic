@@ -1,4 +1,4 @@
-"""Extract evidence-bearing references without inferring simulator verification."""
+"""Extract references without inferring simulator verification."""
 
 import hashlib
 from pathlib import Path
@@ -9,6 +9,8 @@ from pydantic import BaseModel, Field
 
 
 class Annotation(BaseModel, extra="forbid"):
+    """Contributor-supplied metadata and evidence for a source document."""
+
     id: str | None = None
     source: str = ""
     standard: str = ""
@@ -24,12 +26,22 @@ class Annotation(BaseModel, extra="forbid"):
 
 
 def describe(node):
-    return node.tag + " " + " ".join(f"{key}={value}" for key, value in node.attrib.items())
+    """Summarize an XML node's name and attributes."""
+    return (
+        node.tag
+        + " "
+        + " ".join(f"{key}={value}" for key, value in node.attrib.items())
+    )
 
 
 def make_card(xml, path, source, rel):
+    """Extract retrieval metadata and a compact XML excerpt."""
     header = xml.find("FileHeader" if xml.tag == "OpenSCENARIO" else "header")
-    version = "" if header is None else f"{header.get('revMajor')}.{header.get('revMinor')}"
+    version = (
+        ""
+        if header is None
+        else f"{header.get('revMajor')}.{header.get('revMinor')}"
+    )
     sidecar = Path(str(path) + ".yaml")
     annotation = (
         Annotation.model_validate(yaml.safe_load(sidecar.read_text()) or {})
@@ -40,7 +52,8 @@ def make_card(xml, path, source, rel):
     card.update(
         declared_source=annotation.source,
         declared_standard=annotation.standard,
-        id=annotation.id or hashlib.sha256(f"{source}/{rel}".encode()).hexdigest()[:16],
+        id=annotation.id
+        or hashlib.sha256(f"{source}/{rel}".encode()).hexdigest()[:16],
         source=f"{source}/{rel}",
         standard=f"{xml.tag} {version}".strip(),
         digest=hashlib.sha256(path.read_bytes()).hexdigest(),
@@ -52,20 +65,34 @@ def make_card(xml, path, source, rel):
                 n.tag
                 for n in xml.iter()
                 if isinstance(n.tag, str)
-                and n.tag.endswith(("Action", "Condition", "Position", "TargetLane", "TargetSpeed"))
+                and n.tag.endswith(
+                    (
+                        "Action",
+                        "Condition",
+                        "Position",
+                        "TargetLane",
+                        "TargetSpeed",
+                    )
+                )
             }
         ),
     )
     if bool(annotation.verified_on) != bool(annotation.evidence):
-        raise ValueError(f"{sidecar}: verified_on and evidence must be supplied together")
-    card["verification"] = "contributor-reported" if annotation.evidence else "unverified"
+        raise ValueError(
+            f"{sidecar}: verified_on and evidence must be supplied together"
+        )
+    card["verification"] = (
+        "contributor-reported" if annotation.evidence else "unverified"
+    )
     params = {
         p.get("name"): p.get("value")
         for p in xml.findall("ParameterDeclarations/ParameterDeclaration")
     }
     card["example_parameters"] = {**params, **annotation.example_parameters}
     card["initial"] = {
-        p.get("entityRef"): [describe(n) for n in p.xpath(".//Position/*|.//SpeedActionTarget/*")]
+        p.get("entityRef"): [
+            describe(n) for n in p.xpath(".//Position/*|.//SpeedActionTarget/*")
+        ]
         for p in xml.xpath("Storyboard/Init/Actions/Private")
     }
     events = []
@@ -78,7 +105,11 @@ def make_card(xml, path, source, rel):
                     "StartTrigger//ByValueCondition/*|StartTrigger//EntityCondition/*"
                 )
             ]
-            actions = [n for n in event.xpath("Action//*") if isinstance(n.tag, str) and n.attrib]
+            actions = [
+                n
+                for n in event.xpath("Action//*")
+                if isinstance(n.tag, str) and n.attrib
+            ]
             events.append(
                 {
                     "actors": actors,
@@ -89,16 +120,24 @@ def make_card(xml, path, source, rel):
             )
     card["events"] = events
     card["road_geometry"] = sorted(
-        {n.tag for n in xml.xpath("road/planView/geometry/*") if isinstance(n.tag, str)}
+        {
+            n.tag
+            for n in xml.xpath("road/planView/geometry/*")
+            if isinstance(n.tag, str)
+        }
     )
     card["junctions"] = len(xml.findall("junction"))
-    snippets = xml.xpath("//Event/Action/*|//Event/StartTrigger|//laneSection|//CatalogReference")
-    excerpt = "\n".join(tostring(n, encoding="unicode")[:800] for n in snippets[:8])
+    snippets = xml.xpath(
+        "//Event/Action/*|//Event/StartTrigger|//laneSection|//CatalogReference"
+    )
+    excerpt = "\n".join(
+        tostring(n, encoding="unicode")[:800] for n in snippets[:8]
+    )
     return card, excerpt
 
 
 def reference(hit, prompt=""):
-    """Bound prompt size while retaining identities, relations and trigger semantics."""
+    """Bound prompt size while retaining identity and trigger semantics."""
     card = hit.get("card") or {}
     context = {
         k: str(card[k])[:240]

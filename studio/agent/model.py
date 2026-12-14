@@ -10,16 +10,21 @@ from studio.settings import BASE_URL, MODEL, MODEL_TIMEOUT
 
 
 class XmlPair(BaseModel, extra="forbid"):
+    """Complete standalone OpenSCENARIO and OpenDRIVE document pair."""
+
     xosc: str = Field(min_length=1)
     xodr: str = Field(min_length=1)
 
 
 class Grade(BaseModel, extra="forbid"):
+    """Model assessment of how well a recorded run matches its request."""
+
     score: int = Field(ge=0, le=100)
     explanation: str = Field(min_length=1)
 
 
 def ask(instruction, payload, output, *, on_messages=None):
+    """Request structured model output from an OpenAI-compatible endpoint."""
     messages = [
         {
             "role": "system",
@@ -51,10 +56,15 @@ def ask(instruction, payload, output, *, on_messages=None):
                 if os.getenv("STUDIO_JSON_MODE") == "object"
                 else {
                     "type": "json_schema",
-                    "json_schema": {"name": output.__name__, "schema": output.model_json_schema()},
+                    "json_schema": {
+                        "name": output.__name__,
+                        "schema": output.model_json_schema(),
+                    },
                 }
             ),
         },
     )
     response.raise_for_status()
-    return output.model_validate_json(response.json()["choices"][0]["message"]["content"])
+    return output.model_validate_json(
+        response.json()["choices"][0]["message"]["content"]
+    )

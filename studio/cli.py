@@ -1,3 +1,5 @@
+"""Command-line entry point for Scenario Studio."""
+
 import argparse
 import json
 import sys
@@ -5,6 +7,7 @@ from pathlib import Path
 
 
 def main():
+    """Parse CLI arguments and dispatch to the requested operation."""
     parser = argparse.ArgumentParser(prog="scenario-studio")
     cmds = parser.add_subparsers(dest="cmd", required=True)
     index = cmds.add_parser("index")
@@ -27,13 +30,17 @@ def main():
     generate.add_argument("prompt")
     generate.add_argument("--version", choices=["1.2", "1.3"], default="1.2")
     generate.add_argument(
-        "--weather", choices=["auto", "day", "rain", "fog", "night"], default="auto"
+        "--weather",
+        choices=["auto", "day", "rain", "fog", "night"],
+        default="auto",
     )
     generate.add_argument("--mode", choices=["auto", "xml"], default="auto")
     web = cmds.add_parser("web")
     web.add_argument("--host", default="127.0.0.1")
     web.add_argument("--port", type=int, default=8000)
-    cmds.add_parser("mcp").add_argument("service", choices=["validator", "simulator"])
+    cmds.add_parser("mcp").add_argument(
+        "service", choices=["validator", "simulator"]
+    )
     cmds.add_parser("launch").add_argument("uri")
     args = parser.parse_args()
     if args.cmd == "web":
@@ -87,7 +94,9 @@ def main():
         result = generate(
             new_run(
                 args.prompt,
-                options=Options(version=args.version, weather=args.weather, mode=args.mode),
+                options=Options(
+                    version=args.version, weather=args.weather, mode=args.mode
+                ),
             )
         )
     print(json.dumps(result, indent=2, ensure_ascii=False))

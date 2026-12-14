@@ -14,6 +14,7 @@ replay_slot = asyncio.Lock()
 
 
 def available():
+    """Report whether the embedded noVNC replay dependencies are installed."""
     return (
         os.getenv("STUDIO_SIMULATOR", "esmini") == "esmini"
         and REPLAYER.is_file()
@@ -23,6 +24,7 @@ def available():
 
 
 async def stream(websocket: WebSocket, directory: Path):
+    """Stream one isolated esmini replay through a private virtual display."""
     if replay_slot.locked():
         await websocket.close(code=1013)
         return
@@ -34,7 +36,9 @@ async def stream(websocket: WebSocket, directory: Path):
         console = asyncio.subprocess.DEVNULL
 
         async def start(*command, **kwargs):
-            process = await asyncio.create_subprocess_exec(*command, stderr=console, **kwargs)
+            process = await asyncio.create_subprocess_exec(
+                *command, stderr=console, **kwargs
+            )
             processes.append(process)
             return process
 
@@ -55,7 +59,9 @@ async def stream(websocket: WebSocket, directory: Path):
                 )
                 os.close(write_fd)
                 write_fd = None
-                display = await asyncio.wait_for(asyncio.to_thread(os.read, read_fd, 32), 8)
+                display = await asyncio.wait_for(
+                    asyncio.to_thread(os.read, read_fd, 32), 8
+                )
                 if not display.strip().isdigit():
                     raise RuntimeError("Display startup failed")
                 environment = {
@@ -108,13 +114,18 @@ async def stream(websocket: WebSocket, directory: Path):
 
                 async def from_browser():
                     while True:
-                        await loop.sock_sendall(client, await websocket.receive_bytes())
+                        await loop.sock_sendall(
+                            client, await websocket.receive_bytes()
+                        )
 
                 tasks = [
-                    asyncio.create_task(task()) for task in (to_browser, from_browser, player.wait)
+                    asyncio.create_task(task())
+                    for task in (to_browser, from_browser, player.wait)
                 ]
                 try:
-                    done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+                    done, _ = await asyncio.wait(
+                        tasks, return_when=asyncio.FIRST_COMPLETED
+                    )
                     for task in done:
                         task.result()
                 finally:

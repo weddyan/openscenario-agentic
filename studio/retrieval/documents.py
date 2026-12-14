@@ -9,44 +9,88 @@ from studio.validation import parse
 
 # Glosses describe a protocol family. Instance parameters always come from XML.
 GLOSS = {
-    "CCRs": ("Stationary", "Car-to-car rear stationary: approach a stopped lead vehicle"),
-    "CCRm": ("Following", "Car-to-car rear moving: close on a slower lead vehicle"),
+    "CCRs": (
+        "Stationary",
+        "Car-to-car rear stationary: approach a stopped lead vehicle",
+    ),
+    "CCRm": (
+        "Following",
+        "Car-to-car rear moving: close on a slower lead vehicle",
+    ),
     "CCRb": (
         "Braking",
-        "Car-to-car rear braking: lead vehicle suddenly brakes, rear-end collision",
+        "Car-to-car rear braking: lead vehicle suddenly brakes, "
+        "rear-end collision",
     ),
     "CCR": ("Following", "Car-to-car rear approach to a vehicle target"),
     "CCFtap": ("Turning", "Car-to-car front turn across path at a junction"),
-    "CPNA": ("Crossing", "Car-to-pedestrian nearside adult crossing from the near side"),
-    "CPFA": ("Crossing", "Car-to-pedestrian farside adult crossing from the far side"),
+    "CPNA": (
+        "Crossing",
+        "Car-to-pedestrian nearside adult crossing from the near side",
+    ),
+    "CPFA": (
+        "Crossing",
+        "Car-to-pedestrian farside adult crossing from the far side",
+    ),
     "CPNC": ("Crossing", "Car-to-pedestrian nearside child crossing the road"),
     "CPNCO": (
         "Obstructed Crossing",
-        "Car-to-pedestrian nearside child obstructed: pedestrian darting out from behind a parked car",
+        "Car-to-pedestrian nearside child obstructed: pedestrian darting out "
+        "from behind a parked car",
     ),
-    "CPLA": ("Longitudinal", "Car-to-pedestrian longitudinal adult walking along the road"),
-    "CBNA": ("Crossing", "Car-to-bicyclist nearside adult: cyclist rides across the road"),
-    "CBFA": ("Crossing", "Car-to-bicyclist farside adult crossing on a bicycle"),
-    "CBNAO": ("Obstructed Crossing", "Obstructed cyclist emerges from behind a parked vehicle"),
+    "CPLA": (
+        "Longitudinal",
+        "Car-to-pedestrian longitudinal adult walking along the road",
+    ),
+    "CBNA": (
+        "Crossing",
+        "Car-to-bicyclist nearside adult: cyclist rides across the road",
+    ),
+    "CBFA": (
+        "Crossing",
+        "Car-to-bicyclist farside adult crossing on a bicycle",
+    ),
+    "CBNAO": (
+        "Obstructed Crossing",
+        "Obstructed cyclist emerges from behind a parked vehicle",
+    ),
     "CBLA": ("Longitudinal", "Cyclist riding a bicycle along the road"),
     "LSS": ("LaneKeeping", "Lane support systems: lane departure"),
     "ELK": ("LaneKeeping", "Emergency lane keeping"),
-    "ALKS-CutIn": ("CutIn", "Cut-in: another vehicle changes lane and merges in front of ego"),
-    "ALKS-CutOut": ("CutOut", "Cut-out: lead vehicle swerves out to reveal a stationary obstacle"),
-    "ALKS-Follow": ("Following", "Car follows a lead vehicle ahead on the highway"),
+    "ALKS-CutIn": (
+        "CutIn",
+        "Cut-in: another vehicle changes lane and merges in front of ego",
+    ),
+    "ALKS-CutOut": (
+        "CutOut",
+        "Cut-out: lead vehicle swerves out to reveal a stationary obstacle",
+    ),
+    "ALKS-Follow": (
+        "Following",
+        "Car follows a lead vehicle ahead on the highway",
+    ),
 }
 OTHER_CODES = (
-    "CCFhol CCFhos CCCscp CMCscp CMFtap CMRb CMRs CPRA CPTAfo CPTAfs CPTAno CPTAns CPTA".split()
-)
+    "CCFhol CCFhos CCCscp CMCscp CMFtap CMRb CMRs CPRA "
+    "CPTAfo CPTAfs CPTAno CPTAns CPTA"
+).split()
 CODES = {code.lower(): code for code in [*GLOSS, *OTHER_CODES]}
 CODE_RE = re.compile(
-    r"(?<![a-z0-9])(" + "|".join(sorted(CODES, key=len, reverse=True)) + r")(-\d+)?(?![a-z0-9])",
+    r"(?<![a-z0-9])("
+    + "|".join(sorted(CODES, key=len, reverse=True))
+    + r")(-\d+)?(?![a-z0-9])",
     re.I,
 )
 
 
 def protocol(name, header, parameters, events):
-    for text in (name, str(parameters.get("Scenario_ID", "")), header, " ".join(events)):
+    """Identify a known protocol scenario from its source metadata."""
+    for text in (
+        name,
+        str(parameters.get("Scenario_ID", "")),
+        header,
+        " ".join(events),
+    ):
         match = CODE_RE.search(text)
         if match:
             return CODES[match[1].lower()] + (match[2] or "")
@@ -62,6 +106,7 @@ def protocol(name, header, parameters, events):
 
 
 def variations(xml):
+    """Collect deterministic parameter values from a scenario variation."""
     values = defaultdict(list)
     for node in xml.xpath("//DeterministicSingleParameterDistribution"):
         key = node.get("parameterName")
@@ -72,10 +117,13 @@ def variations(xml):
         )
     for node in xml.xpath("//ParameterValueSet/ParameterAssignment"):
         values[node.get("parameterRef")].append(node.get("value"))
-    return {k: " | ".join(dict.fromkeys(v)) for k, v in values.items() if k and v}
+    return {
+        k: " | ".join(dict.fromkeys(v)) for k, v in values.items() if k and v
+    }
 
 
 def base_scenario(xml, path, root):
+    """Resolve a variation's base scenario without leaving the corpus root."""
     link = xml.find("ParameterValueDistribution/ScenarioFile")
     if link is None:
         return xml, path
@@ -86,10 +134,14 @@ def base_scenario(xml, path, root):
 
 
 def map_document(xml):
+    """Describe road geometry and the scenario types it supports."""
     roads = xml.findall("road")
     sections = xml.xpath("road/lanes/laneSection")
     sides = [
-        tuple(len(s.xpath(f"{side}/lane[@type='driving']")) for side in ("left", "right"))
+        tuple(
+            len(s.xpath(f"{side}/lane[@type='driving']"))
+            for side in ("left", "right")
+        )
         for s in sections
     ]
     lane_types = set(xml.xpath("road/lanes/laneSection/*/lane/@type"))
@@ -101,7 +153,11 @@ def map_document(xml):
         "paramPoly3": "ParametricPolynomial",
     }
     shapes = sorted(
-        {geometry[n.tag] for n in xml.xpath("road/planView/geometry/*") if n.tag in geometry}
+        {
+            geometry[n.tag]
+            for n in xml.xpath("road/planView/geometry/*")
+            if n.tag in geometry
+        }
     )
     furniture = sorted(
         set(
@@ -119,17 +175,28 @@ def map_document(xml):
         if types & {"motorway", "highway"}
         else "Urban"
         if types
-        & {"town", "townExpressway", "townCollector", "townArterial", "townLocal", "townPlayStreet"}
+        & {
+            "town",
+            "townExpressway",
+            "townCollector",
+            "townArterial",
+            "townLocal",
+            "townPlayStreet",
+        }
         else "Rural"
         if "rural" in types
         else "Any"
     )
     speeds = set()
-    for speed in xml.xpath("road/type/speed|road/lanes/laneSection/*/lane/speed"):
+    for speed in xml.xpath(
+        "road/type/speed|road/lanes/laneSection/*/lane/speed"
+    ):
         try:
             speed_kmh = (
                 float(speed.get("max"))
-                * {"m/s": 3.6, "mph": 1.609344, "km/h": 1}[speed.get("unit", "m/s")]
+                * {"m/s": 3.6, "mph": 1.609344, "km/h": 1}[
+                    speed.get("unit", "m/s")
+                ]
             )
             speeds.add(round(speed_kmh, 2))
         except (ValueError, TypeError, KeyError):
@@ -138,7 +205,8 @@ def map_document(xml):
     meta = dict(
         road_type=road_type,
         max_lanes_same_direction=max((max(s) for s in sides), default=0),
-        is_bidirectional=any(min(s) > 0 for s in sides) or "bidirectional" in lane_types,
+        is_bidirectional=any(min(s) > 0 for s in sides)
+        or "bidirectional" in lane_types,
         has_junction=junction,
         has_crosswalk=crossing,
         has_sidewalk="sidewalk" in lane_types,
@@ -154,8 +222,12 @@ def map_document(xml):
         else "unknown direction"
     )
     connections = xml.xpath("junction/connection")
-    approaches = sorted({n.get("incomingRoad") for n in connections if n.get("incomingRoad")})
-    pairs = ", ".join(f"{left} left / {right} right" for left, right in sorted(set(sides)))
+    approaches = sorted(
+        {n.get("incomingRoad") for n in connections if n.get("incomingRoad")}
+    )
+    pairs = ", ".join(
+        f"{left} left / {right} right" for left, right in sorted(set(sides))
+    )
     supports = []
     if meta["max_lanes_same_direction"] >= 2:
         supports.append("lane change cut-in and overtaking")
@@ -168,16 +240,20 @@ def map_document(xml):
     if "Straight" in shapes:
         supports.append("straight lead-vehicle following and braking")
     text = (
-        f"Road Type: {road_type} | Lane Configuration: {directions}, {pairs} driving lanes; "
-        f"{', '.join(sorted(lane_types))} | Topology & Features: {len(roads)} roads, "
-        f"{sum(float(r.get('length', 0)) for r in roads):g} m total; {', '.join(shapes)}; "
-        f"{len(connections)} junction connections from {len(approaches)} incoming roads; furniture {', '.join(furniture)}; "
-        f"speed limits {sorted(speeds)} km/h | Supported Scenarios: {', '.join(supports)}"
+        f"Road Type: {road_type} | Lane Configuration: {directions}, "
+        f"{pairs} driving lanes; {', '.join(sorted(lane_types))} | "
+        f"Topology & Features: {len(roads)} roads, "
+        f"{sum(float(r.get('length', 0)) for r in roads):g} m total; "
+        f"{', '.join(shapes)}; {len(connections)} junction connections from "
+        f"{len(approaches)} incoming roads; furniture {', '.join(furniture)}; "
+        f"speed limits {sorted(speeds)} km/h | Supported Scenarios: "
+        f"{', '.join(supports)}"
     )
     return meta, text
 
 
 def document(xml, path, root, source, card, overrides):
+    """Build the retrieval document payload and normalized metadata."""
     rel = path.relative_to(root).as_posix()
     repo = {
         "alks": "openMSL-ALKS",
@@ -202,7 +278,9 @@ def document(xml, path, root, source, card, overrides):
         for n in xml.findall("ParameterDeclarations/ParameterDeclaration")
     } | overrides
     header = xml.find("FileHeader").get("description", "")
-    code = protocol(path.stem, header, params, [e["event"] or "" for e in card["events"]])
+    code = protocol(
+        path.stem, header, params, [e["event"] or "" for e in card["events"]]
+    )
     family = re.sub(r"-\d+$", "", code)
     tags, gloss = GLOSS.get(family, ("", header))
     entities = " ".join(
@@ -233,7 +311,11 @@ def document(xml, path, root, source, card, overrides):
     if "vru" in entities or actors & {"Cyclist", "Scooter", "Pedestrian"}:
         actors.add("VRU")
     if "gvt" in entities or (
-        "NCAP" in repo and ("targetvehicle" in entities.replace("_", "") or family.startswith("CC"))
+        "NCAP" in repo
+        and (
+            "targetvehicle" in entities.replace("_", "")
+            or family.startswith("CC")
+        )
     ):
         actors.update(["GVT", "TargetVehicle"])
     maneuvers = set(tags.split())
@@ -251,7 +333,13 @@ def document(xml, path, root, source, card, overrides):
     roads = card["roads"]
     junction = "Turning" in maneuvers
     features = ["Junction"] if junction else []
-    road_type = "Highway" if repo == "openMSL-ALKS" else "Junction" if junction else "Any"
+    road_type = (
+        "Highway"
+        if repo == "openMSL-ALKS"
+        else "Junction"
+        if junction
+        else "Any"
+    )
     map_name = roads[0] if roads else ""
     if map_name.startswith("$"):
         map_name = str(params.get(map_name[1:], ""))
@@ -266,9 +354,15 @@ def document(xml, path, root, source, card, overrides):
         actor_text += " Vulnerable Road User"
     if "GVT" in actors:
         actor_text += " Global Vehicle Target, target vehicle"
-    brief = f"{gloss}. {header}. Participants: {', '.join(card['actors'])}. Conditions: {', '.join(triggers)}. Maneuvers: {', '.join(sorted(maneuvers))}."
+    brief = (
+        f"{gloss}. {header}. Participants: {', '.join(card['actors'])}. "
+        f"Conditions: {', '.join(triggers)}. Maneuvers: "
+        f"{', '.join(sorted(maneuvers))}."
+    )
     initial = "; ".join(
-        f"{actor} {' '.join(facts)}" for actor, facts in card["initial"].items() if facts
+        f"{actor} {' '.join(facts)}"
+        for actor, facts in card["initial"].items()
+        if facts
     )
     if initial:
         brief += " Initial states: " + initial
@@ -281,17 +375,24 @@ def document(xml, path, root, source, card, overrides):
         key_parameters=params,
         map_requirements=dict(
             road_type=road_type,
-            min_lanes_same_direction=2 if maneuvers & {"LaneChange", "CutIn", "CutOut"} else 1,
+            min_lanes_same_direction=2
+            if maneuvers & {"LaneChange", "CutIn", "CutOut"}
+            else 1,
             required_features=features,
         ),
     )
     return dict(
         **doc,
         collection="scenario_index",
-        embedding_text=f"Protocol/Domain: {repo} | Code: {code} | Actors: {actor_text} | Summary: {brief} {card['search_text']} | Key Parameters: "
+        embedding_text=(
+            f"Protocol/Domain: {repo} | Code: {code} | Actors: {actor_text} | "
+            f"Summary: {brief} {card['search_text']} | Key Parameters: "
+        )
         + ", ".join(f"{k}={v}" for k, v in params.items()),
         metadata=metadata,
         payload=dict(
-            xosc_template=etree.tostring(xml, method="c14n", with_comments=False).decode()
+            xosc_template=etree.tostring(
+                xml, method="c14n", with_comments=False
+            ).decode()
         ),
     )

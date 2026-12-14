@@ -1,3 +1,5 @@
+"""Regression coverage for the occluded pedestrian crossing generator."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,12 +16,22 @@ from studio.validation import validate
 
 
 class CrossingTests(unittest.TestCase):
+    """Check support detection, fog settings, and measured crossing evidence."""
+
     def test_occluded_crossing_with_fog(self):
-        prompt = "give me a scenario where a pedestrian is darting out from behind a parked car while ego is driving"
+        """Render and simulate an occluded crossing with a fog environment."""
+        prompt = (
+            "give me a scenario where a pedestrian is darting out from "
+            "behind a parked car while ego is driving"
+        )
         self.assertTrue(supports_occluded_crossing(prompt))
-        self.assertFalse(supports_occluded_crossing(prompt + " at an intersection"))
+        self.assertFalse(
+            supports_occluded_crossing(prompt + " at an intersection")
+        )
         scenario, road = render_occluded_crossing()
-        scenario = configure(scenario, Options(weather="fog"), prompt, composed=True)
+        scenario = configure(
+            scenario, Options(weather="fog"), prompt, composed=True
+        )
         validate(scenario, road)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)

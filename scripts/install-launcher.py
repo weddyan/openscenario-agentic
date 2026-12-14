@@ -14,14 +14,20 @@ from urllib.parse import urlsplit
 
 
 def install(origin, binary):
+    """Register a desktop URI handler that opens esmini replay artifacts."""
     url = urlsplit(origin)
     if not url.hostname or (
         url.scheme != "https"
-        and not (url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1", "::1"))
+        and not (
+            url.scheme == "http"
+            and url.hostname in ("localhost", "127.0.0.1", "::1")
+        )
     ):
         raise SystemExit("Use HTTPS or HTTP on localhost")
     if not binary.is_file() or not binary.with_name("replayer").is_file():
-        raise SystemExit("Provide the installed esmini executable with its sibling replayer")
+        raise SystemExit(
+            "Provide the installed esmini executable with its sibling replayer"
+        )
     config = Path.home() / ".config/scenario-studio"
     config.mkdir(parents=True, exist_ok=True)
     (config / "launcher.json").write_text(json.dumps({"origin": origin}))
@@ -38,10 +44,16 @@ def install(origin, binary):
         app = Path.home() / "Applications/Scenario Studio Replay.app"
         app.parent.mkdir(exist_ok=True)
         quoted = json.dumps(shlex.quote(str(wrapper)), ensure_ascii=False)
-        script = f'on open location u\n do shell script {quoted} & " " & quoted form of u\nend open location'
+        script = (
+            "on open location u\n"
+            f' do shell script {quoted} & " " & quoted form of u\n'
+            "end open location"
+        )
         with tempfile.TemporaryDirectory() as tmp:
             bundle = Path(tmp) / "Replay.app"
-            subprocess.run(["osacompile", "-o", bundle, "-e", script], check=True)
+            subprocess.run(
+                ["osacompile", "-o", bundle, "-e", script], check=True
+            )
             info = bundle / "Contents/Info.plist"
             meta = plistlib.loads(info.read_bytes())
             meta.update(
@@ -49,21 +61,34 @@ def install(origin, binary):
                 CFBundleURLTypes=[{"CFBundleURLSchemes": ["scenario-studio"]}],
             )
             info.write_bytes(plistlib.dumps(meta))
-            subprocess.run(["codesign", "--force", "--sign", "-", bundle], check=True)
+            subprocess.run(
+                ["codesign", "--force", "--sign", "-", bundle], check=True
+            )
             subprocess.run(["ditto", bundle, app], check=True)
-        register = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+        register = (
+            "/System/Library/Frameworks/CoreServices.framework/Frameworks/"
+            "LaunchServices.framework/Support/lsregister"
+        )
         subprocess.run([register, "-f", app], check=True)
     else:
         folder = Path.home() / ".local/share/applications"
         folder.mkdir(parents=True, exist_ok=True)
         desktop = folder / "scenario-studio.desktop"
         desktop.write_text(
-            '[Desktop Entry]\nType=Application\nName=Scenario Studio Replay\nExec="'
+            "[Desktop Entry]\nType=Application\nName=Scenario Studio Replay\n"
+            'Exec="'
             + str(wrapper)
-            + '" %u\nMimeType=x-scheme-handler/scenario-studio;\nNoDisplay=true\n'
+            + '" %u\nMimeType=x-scheme-handler/scenario-studio;\n'
+            "NoDisplay=true\n"
         )
         subprocess.run(
-            ["xdg-mime", "default", desktop.name, "x-scheme-handler/scenario-studio"], check=True
+            [
+                "xdg-mime",
+                "default",
+                desktop.name,
+                "x-scheme-handler/scenario-studio",
+            ],
+            check=True,
         )
 
 

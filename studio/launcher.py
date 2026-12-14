@@ -13,6 +13,7 @@ CONFIG = Path.home() / ".config/scenario-studio/launcher.json"
 
 
 def launch(uri):
+    """Download a recorded run from the configured origin and open esmini."""
     match = re.fullmatch(r"scenario-studio://replay/([a-f0-9]{32})/?", uri)
     if not match:
         raise ValueError("Invalid replay link")

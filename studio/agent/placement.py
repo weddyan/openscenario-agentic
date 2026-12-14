@@ -7,21 +7,29 @@ from collections import Counter
 def explicit_gaps(prompt):
     """Extract signed metre offsets for uniquely named vehicle types."""
     parts = re.split(
-        r"\.(?!\d)|[;\n]|\band\s+(?=(?:a|an|the|one)\s+(?:bus|truck|car)\b)", prompt.lower()
+        r"\.(?!\d)|[;\n]|\band\s+(?=(?:a|an|the|one)\s+(?:bus|truck|car)\b)",
+        prompt.lower(),
     )
     candidates = []
     for part in parts:
         part = part.replace("ego car", "ego")
-        if re.search(r"\b(ego (?:is )?(?:ahead|behind|trails)|when|once|until|within)\b", part):
+        if re.search(
+            r"\b(ego (?:is )?(?:ahead|behind|trails)|when|once|until|within)\b",
+            part,
+        ):
             continue
         kinds = re.findall(r"\b(bus|truck|car)\b", part)
-        distances = re.findall(r"\b(\d+(?:\.\d+)?)\s*(?:m|meters?|metres?)\b", part)
+        distances = re.findall(
+            r"\b(\d+(?:\.\d+)?)\s*(?:m|meters?|metres?)\b", part
+        )
         if len(kinds) != 1 or len(distances) != 1:
             continue
         behind = bool(re.search(r"\b(behind|trails|trailing)\b", part))
         ahead = bool(re.search(r"\b(ahead|in front)\b", part))
         if ahead != behind:
-            candidates.append((kinds[0], float(distances[0]) * (-1 if behind else 1)))
+            candidates.append(
+                (kinds[0], float(distances[0]) * (-1 if behind else 1))
+            )
     counts = Counter(k for k, _ in candidates)
     return {k: v for k, v in candidates if counts[k] == 1}
 
@@ -46,21 +54,30 @@ def named_counts(prompt):
         r"(bus(?:es)?|trucks?|cars?)\b"
     )
     for match in re.finditer(pattern, prompt.lower()):
-        if re.search(r"(?:ego is|without|no|not|instead of)\s+$", prompt[: match.start()], re.I):
+        if re.search(
+            r"(?:ego is|without|no|not|instead of)\s+$",
+            prompt[: match.start()],
+            re.I,
+        ):
             continue
         number, noun = match.groups()
         kind = "bus" if noun.startswith("bus") else noun.rstrip("s")
-        counts[kind] = max(counts.get(kind, 0), numbers.get(number, 0) or int(number))
+        counts[kind] = max(
+            counts.get(kind, 0), numbers.get(number, 0) or int(number)
+        )
     return counts
 
 
 def align_positions(traffic, gaps):
-    """Match unique measured offsets before falling back to unique category names."""
+    """Match unique offsets before falling back to unique category names."""
     remaining = list(traffic)
     unmatched = dict(gaps)
     for kind, gap in gaps.items():
         matches = [v for v in remaining if abs(v.gap_m) == abs(gap)]
-        if len(matches) == 1 and sum(abs(g) == abs(gap) for g in gaps.values()) == 1:
+        if (
+            len(matches) == 1
+            and sum(abs(g) == abs(gap) for g in gaps.values()) == 1
+        ):
             actor = matches[0]
             remaining.remove(actor)
             actor.kind, actor.gap_m = kind, gap
@@ -72,12 +89,16 @@ def align_positions(traffic, gaps):
 
 
 def reconcile(plan, gaps, counts):
+    """Reconcile generated actors with explicit counts and signed offsets."""
     align_positions(plan.traffic, gaps)
     actual = Counter(v.kind for v in plan.traffic)
     if sum(counts.values()) == len(plan.traffic):
         missing = Counter(counts) - actual
         for actor in plan.traffic:
-            if actual[actor.kind] > counts.get(actor.kind, 0) and actor.kind not in gaps:
+            if (
+                actual[actor.kind] > counts.get(actor.kind, 0)
+                and actor.kind not in gaps
+            ):
                 kind = next(k for k in missing if missing[k])
                 actual[actor.kind] -= 1
                 actor.kind = kind
@@ -89,7 +110,11 @@ def reconcile(plan, gaps, counts):
     for actor in sorted(plan.traffic, key=lambda a: a.kind not in gaps):
         if (actor.lane, actor.gap_m) in occupied:
             free = next(
-                (lane for lane in range(1, plan.lanes + 1) if (lane, actor.gap_m) not in occupied),
+                (
+                    lane
+                    for lane in range(1, plan.lanes + 1)
+                    if (lane, actor.gap_m) not in occupied
+                ),
                 None,
             )
             if free:
@@ -101,7 +126,7 @@ def reconcile(plan, gaps, counts):
 
 
 def braking_actor(plan, prompt):
-    """Resolve an explicit emergency stop by vehicle category and lateral order."""
+    """Resolve an emergency stop by category and lateral order."""
     from studio.agent.highway import Action
 
     clause = re.search(
@@ -113,7 +138,11 @@ def braking_actor(plan, prompt):
     if not clause or prompt.lower()[: clause.start()].rstrip().endswith("ego"):
         return
     side, kind = clause.groups()
-    vehicles = [(i, v) for i, v in enumerate(plan.traffic, 1) if kind in (v.kind, "vehicle")]
+    vehicles = [
+        (i, v)
+        for i, v in enumerate(plan.traffic, 1)
+        if kind in (v.kind, "vehicle")
+    ]
     if not vehicles or (not side and len(vehicles) > 1):
         return
     if side:
@@ -128,7 +157,9 @@ def braking_actor(plan, prompt):
         if action.speed_kmh is None:
             continue
         if speed > action.speed_kmh and action.lane is None:
-            action.duration_s = min(action.duration_s, (speed - action.speed_kmh) / 3.6 / 7)
+            action.duration_s = min(
+                action.duration_s, (speed - action.speed_kmh) / 3.6 / 7
+            )
             break
         speed = action.speed_kmh
     return f"Traffic{index}"
@@ -139,14 +170,20 @@ def apply_speed_targets(plan, prompt):
     from studio.agent.highway import Action
 
     for clause in re.split(r"\.(?!\d)|[;\n]", prompt.lower()):
-        subject = re.match(r"\s*(?:(?:a|the|one)\s+)?(ego|car|bus|truck)\b", clause)
-        if not subject or re.search(r"\b(when|once|unless|if|until|not)\b", clause):
+        subject = re.match(
+            r"\s*(?:(?:a|the|one)\s+)?(ego|car|bus|truck)\b", clause
+        )
+        if not subject or re.search(
+            r"\b(when|once|unless|if|until|not)\b", clause
+        ):
             continue
         kind = subject[1]
         rest = clause[subject.end() :]
         if re.search(r"\b(car|bus|truck)\b", rest):
             continue
-        times = re.findall(r"\b(?:at|after)\s+(\d+(?:\.\d+)?)\s*(?:s|seconds?)\b", rest)
+        times = re.findall(
+            r"\b(?:at|after)\s+(\d+(?:\.\d+)?)\s*(?:s|seconds?)\b", rest
+        )
         targets = re.findall(r"\bto\s+(\d+(?:\.\d+)?)\s*(?:km/?h|kph)\b", rest)
         if len(times) != 1 or len(targets) != 1:
             continue
@@ -161,7 +198,8 @@ def apply_speed_targets(plan, prompt):
         new = Action(at_s=at, speed_kmh=target)
         for action in actions:
             if action.within_m is None and (
-                action.at_s == at or (action.speed_kmh == target and action.lane is None)
+                action.at_s == at
+                or (action.speed_kmh == target and action.lane is None)
             ):
                 action.at_s, action.speed_kmh = new.at_s, new.speed_kmh
                 break
@@ -175,7 +213,8 @@ def apply_cut_in_lanes(plan, prompt):
 
     merge = re.search(
         r"\b(a|the) (car|bus|truck)\b[^.;]*?\bin (?:the )?(left|right) lane"
-        r"\s+merges? into (?:the )?middle lane(?: after (\d+(?:\.\d+)?) seconds?)?",
+        r"\s+merges? into (?:the )?middle lane"
+        r"(?: after (\d+(?:\.\d+)?) seconds?)?",
         prompt.lower(),
     )
     if not merge or not re.search(r"\bego\b[^.;]*\bmiddle lane", prompt, re.I):
@@ -184,16 +223,23 @@ def apply_cut_in_lanes(plan, prompt):
     if plan is not None:
         matches = [actor for actor in plan.traffic if actor.kind == kind]
         if len(matches) != 1:
-            raise ValueError(f"Provide one identifiable {kind} for the requested cut-in")
+            raise ValueError(
+                f"Provide one identifiable {kind} for the requested cut-in"
+            )
         if "three-lane" in prompt.lower():
             plan.lanes = 3
         if plan.lanes < 3:
-            raise ValueError("A middle-lane cut-in requires at least three lanes")
+            raise ValueError(
+                "A middle-lane cut-in requires at least three lanes"
+            )
         middle = (plan.lanes + 1) // 2
         plan.ego_lane = middle
         actor = matches[0]
         actor.lane = middle + (1 if side == "right" else -1)
-        action = next((action for action in actor.actions if action.lane is not None), None)
+        action = next(
+            (action for action in actor.actions if action.lane is not None),
+            None,
+        )
         if action is None:
             action = Action(at_s=float(timing or 5))
             actor.actions.append(action)

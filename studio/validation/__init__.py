@@ -9,7 +9,10 @@ from studio.settings import SCHEMAS
 
 
 def parse(xml):
-    parser = etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True)
+    """Parse XML without resolving external entities or network resources."""
+    parser = etree.XMLParser(
+        resolve_entities=False, load_dtd=False, no_network=True
+    )
     root = etree.fromstring(xml.encode(), parser)
     if root.getroottree().docinfo.doctype:
         raise ValueError("DOCTYPE is outside the standalone profile")
@@ -18,16 +21,24 @@ def parse(xml):
 
 @lru_cache
 def schema(path):
+    """Load and cache a local XML schema."""
     return etree.XMLSchema(etree.parse(str(SCHEMAS / path)))
 
 
 def validate(xosc: str, xodr: str) -> dict:
+    """Validate XML against the supported standalone scenario profile."""
     scenario, road = parse(xosc), parse(xodr)
     osc_minor = 3 if scenario.xpath("FileHeader/@revMinor") == ["3"] else 2
     schema(f"OpenSCENARIOv1.{osc_minor}.xsd").assertValid(scenario)
     schema("OpenDRIVE_1.7/localSchema/opendrive_17_core.xsd").assertValid(road)
-    for header, minor in [(scenario.find("FileHeader"), osc_minor), (road.find("header"), 7)]:
-        if (int(header.get("revMajor")), int(header.get("revMinor"))) != (1, minor):
+    for header, minor in [
+        (scenario.find("FileHeader"), osc_minor),
+        (road.find("header"), 7),
+    ]:
+        if (int(header.get("revMajor")), int(header.get("revMinor"))) != (
+            1,
+            minor,
+        ):
             raise ValueError(f"Expected version 1.{minor}")
     if scenario.xpath("RoadNetwork/LogicFile/@filepath") != ["road.xodr"]:
         raise ValueError("LogicFile must point to road.xodr")
@@ -64,7 +75,11 @@ def validate(xosc: str, xodr: str) -> dict:
                     "model3d",
                     "path",
                     "url",
-                } and not (node.tag == "LogicFile" and key == "filepath" and value == "road.xodr"):
+                } and not (
+                    node.tag == "LogicFile"
+                    and key == "filepath"
+                    and value == "road.xodr"
+                ):
                     raise ValueError(f"External resource in {node.tag}.{key}")
     names = scenario.xpath("Entities/ScenarioObject/@name")
     if not names or names[0].lower() != "ego" or len(names) != len(set(names)):
@@ -83,6 +98,7 @@ def validate(xosc: str, xodr: str) -> dict:
 
 @lru_cache
 def scenario_types(version):
+    """Load complex types declared by a supported OpenSCENARIO schema."""
     if version not in {"1.2", "1.3"}:
         raise ValueError("Unsupported OpenSCENARIO version")
     root = etree.parse(str(SCHEMAS / f"OpenSCENARIOv{version}.xsd"))
@@ -90,7 +106,7 @@ def scenario_types(version):
 
 
 def schema_hints(version, terms, symbols):
-    """Supply version-specific type hints for free-form generation and repair."""
+    """Supply schema hints for free-form generation and repair."""
     types = scenario_types(version)
     names = [name for name in types if name.lower() in terms]
     names += ["Storyboard", "Act", "Vehicle", "Event", *symbols]
@@ -101,9 +117,13 @@ def schema_hints(version, terms, symbols):
         node = types[name]
         hints[name] = {
             "required_attributes": [
-                a.get("name") for a in node.findall("{*}attribute") if a.get("use") == "required"
+                a.get("name")
+                for a in node.findall("{*}attribute")
+                if a.get("use") == "required"
             ],
-            "declared_children": [e.get("name") for e in node.findall(".//{*}element")],
+            "declared_children": [
+                e.get("name") for e in node.findall(".//{*}element")
+            ],
         }
         if len(hints) == 12:
             break

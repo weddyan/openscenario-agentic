@@ -10,16 +10,21 @@ from studio.validation import parse
 
 
 class Options(BaseModel):
+    """Validated output standard, weather, and generation-mode settings."""
+
     weather: Literal["auto", "day", "rain", "fog", "night"] = "auto"
     version: Literal["1.2", "1.3"] = "1.2"
     mode: Literal["auto", "xml"] = "auto"
 
 
 def configure(xosc, options, prompt, composed):
+    """Apply requested weather and output-version settings to scenario XML."""
     choice = options.weather
     if choice == "auto" and composed:
         text = prompt.lower()
-        choice = next((w for w in ("rain", "fog", "night") if w in text), "auto")
+        choice = next(
+            (w for w in ("rain", "fog", "night") if w in text), "auto"
+        )
     if choice == "auto" and not composed:
         return xosc
     root = parse(xosc)
@@ -33,9 +38,12 @@ def configure(xosc, options, prompt, composed):
             init.remove(action)
         global_action = Element("GlobalAction")
         init.insert(0, global_action)
-        environment = add(add(global_action, "EnvironmentAction"), "Environment", name=choice)
+        environment = add(
+            add(global_action, "EnvironmentAction"), "Environment", name=choice
+        )
         night = choice == "night" or (
-            choice == "rain" and (options.weather == "rain" or "night" in prompt.lower())
+            choice == "rain"
+            and (options.weather == "rain" or "night" in prompt.lower())
         )
         add(
             environment,
@@ -52,5 +60,9 @@ def configure(xosc, options, prompt, composed):
             precipitationType="rain" if choice == "rain" else "dry",
             precipitationIntensity=5 if choice == "rain" else 0,
         )
-        add(environment, "RoadCondition", frictionScaleFactor=0.45 if choice == "rain" else 1)
+        add(
+            environment,
+            "RoadCondition",
+            frictionScaleFactor=0.45 if choice == "rain" else 1,
+        )
     return tostring(root, encoding="unicode", pretty_print=True)

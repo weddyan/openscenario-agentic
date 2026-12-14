@@ -1,4 +1,4 @@
-"""Evidence checks for explicit user requirements, always scoped to one actor."""
+"""Evidence checks for explicit requirements, scoped to one actor."""
 
 import os
 from importlib.metadata import entry_points
@@ -8,8 +8,12 @@ from pydantic import BaseModel
 
 
 class Requirements(BaseModel, extra="forbid"):
+    """Explicit measurable requirements for one generated scenario."""
+
     simple_highway: bool = False
-    behavior: Literal["cut_in", "following", "free_drive", "lead_braking"] | None = None
+    behavior: (
+        Literal["cut_in", "following", "free_drive", "lead_braking"] | None
+    ) = None
     lanes_per_direction: int | None = None
     vehicle_count: int | None = None
     minimum_initial_kmh: float | None = None
@@ -24,29 +28,41 @@ class Requirements(BaseModel, extra="forbid"):
 
 
 def verify(req, evidence):
+    """Return unmet requirements based on independent simulation evidence."""
     motion, sections = evidence["motion"], evidence["road_sections"]
     failures = []
     if req.ego_kmh is not None and abs(req.ego_kmh - motion["ego_kmh"]) > 2:
         failures.append("ego initial speed")
-    if req.vehicle_count is not None and req.vehicle_count != motion["vehicle_count_excluding_ego"]:
+    if (
+        req.vehicle_count is not None
+        and req.vehicle_count != motion["vehicle_count_excluding_ego"]
+    ):
         failures.append("vehicle count excluding ego")
     if req.lanes_per_direction is not None and not (
-        sections and all(s["left"] == s["right"] == req.lanes_per_direction for s in sections)
+        sections
+        and all(
+            s["left"] == s["right"] == req.lanes_per_direction for s in sections
+        )
     ):
         failures.append("driving lanes per direction")
-    if req.motorway and not (sections and all("motorway" in s["types"] for s in sections)):
+    if req.motorway and not (
+        sections and all("motorway" in s["types"] for s in sections)
+    ):
         failures.append("motorway")
     if req.behavior == "free_drive" and not motion["free_drive"]:
         failures.append("free drive")
     if req.behavior == "lead_braking":
-        leads = sorted(motion["actors"], key=lambda a: a["initial_lateral_m"], reverse=True)
+        leads = sorted(
+            motion["actors"], key=lambda a: a["initial_lateral_m"], reverse=True
+        )
         if len(leads) != 2 or not all(
-            a["vehicle"] and a["type"] == "car" and a["initial_gap_m"] > 0 for a in leads
+            a["vehicle"] and a["type"] == "car" and a["initial_gap_m"] > 0
+            for a in leads
         ):
             failures.append("two cars ahead of Ego")
-        elif not all(a["initial_lanes"] for a in leads) or set(leads[0]["initial_lanes"]) & set(
-            leads[1]["initial_lanes"]
-        ):
+        elif not all(a["initial_lanes"] for a in leads) or set(
+            leads[0]["initial_lanes"]
+        ) & set(leads[1]["initial_lanes"]):
             failures.append("lead cars start in different lanes")
         else:
             braker = leads[0 if req.braking_lead == "left" else 1]
@@ -58,7 +74,13 @@ def verify(req, evidence):
             failures.append("lead cars below the minimum initial speed")
     needs_actor = req.behavior in ("cut_in", "following") or any(
         v is not None
-        for v in (req.traffic_type, req.side, req.gap_m, req.start_s, req.slight_slowdown)
+        for v in (
+            req.traffic_type,
+            req.side,
+            req.gap_m,
+            req.start_s,
+            req.slight_slowdown,
+        )
     )
 
     def matches(a):
@@ -70,7 +92,10 @@ def verify(req, evidence):
             and (req.gap_m is None or abs(req.gap_m - a["initial_gap_m"]) <= 3)
             and (
                 req.start_s is None
-                or (a["start_s"] is not None and abs(a["start_s"] - req.start_s) <= 1)
+                or (
+                    a["start_s"] is not None
+                    and abs(a["start_s"] - req.start_s) <= 1
+                )
             )
             and (
                 not req.slight_slowdown
@@ -82,7 +107,8 @@ def verify(req, evidence):
 
     if needs_actor and not any(matches(a) for a in motion["actors"]):
         failures.append(
-            "no single observed actor met the requested maneuver, position, timing and speed constraints"
+            "no single observed actor met the requested maneuver, position, "
+            "timing and speed constraints"
         )
     for plugin in entry_points(group="scenario_studio.checks"):
         failures.extend(plugin.load()(req, evidence))
@@ -90,7 +116,7 @@ def verify(req, evidence):
 
 
 def verify_plan(plan, evidence, requested_gaps=None):
-    """Compare the typed straight-road plan to independent OSI samples by actor name."""
+    """Compare the typed plan to independent OSI samples by actor name."""
     tracks = evidence["motion"]["tracks"]
     failures = []
     summaries = []
@@ -102,16 +128,29 @@ def verify_plan(plan, evidence, requested_gaps=None):
     from studio.agent.highway import Vehicle
 
     vehicles = [
-        Vehicle(lane=plan.ego_lane, speed_kmh=plan.ego_kmh, gap_m=0, actions=plan.ego_actions),
+        Vehicle(
+            lane=plan.ego_lane,
+            speed_kmh=plan.ego_kmh,
+            gap_m=0,
+            actions=plan.ego_actions,
+        ),
         *plan.traffic,
     ]
     kinds = {a["actor"]: a["type"] for a in evidence["motion"]["actors"]}
     for kind, requested in (requested_gaps or {}).items():
-        matching = [a for a in evidence["motion"]["actors"] if kind in a["type"]]
-        if not any(abs(actor["initial_gap_m"] - requested) <= 3 for actor in matching):
-            failures.append(f"No {kind} started at the requested offset of {requested:g} m")
+        matching = [
+            a for a in evidence["motion"]["actors"] if kind in a["type"]
+        ]
+        if not any(
+            abs(actor["initial_gap_m"] - requested) <= 3 for actor in matching
+        ):
+            failures.append(
+                f"No {kind} started at the requested offset of {requested:g} m"
+            )
     sections = evidence["road_sections"]
-    if not sections or any(s["right"] != plan.lanes or s["left"] != plan.lanes for s in sections):
+    if not sections or any(
+        s["right"] != plan.lanes or s["left"] != plan.lanes for s in sections
+    ):
         failures.append("Road lane count differs from the plan")
     for index, v in enumerate(vehicles):
         name = f"Traffic{index}" if index else "Ego"
@@ -120,28 +159,40 @@ def verify_plan(plan, evidence, requested_gaps=None):
             failures.append(f"{name}: no trace")
             continue
         _, x, y, speed = samples[0]
-        # The typed compiler emits a level eastbound carriageway with 3.6 m lanes.
+        # The compiler emits a level eastbound road with 3.6 m lanes.
         lane = round(-y / 3.6 + 0.5)
         gap = round(x - ego[0][1], 1)
-        if abs(speed - v.speed_kmh) > 2 or abs(gap - v.gap_m) > 3 or lane != v.lane:
-            failures.append(f"{name}: initial placement or speed differs from the plan")
+        if (
+            abs(speed - v.speed_kmh) > 2
+            or abs(gap - v.gap_m) > 3
+            or lane != v.lane
+        ):
+            failures.append(
+                f"{name}: initial placement or speed differs from the plan"
+            )
         if index and v.kind not in kinds.get(name, ""):
             failures.append(f"{name}: vehicle type differs from the plan")
         observed = []
         for action in v.actions:
             start = action.at_s
             if action.within_m is not None:
-                other = {row[0]: row[1] for row in tracks.get(action.relative_to, [])}
+                other = {
+                    row[0]: row[1] for row in tracks.get(action.relative_to, [])
+                }
                 start = next(
                     (
                         t
                         for t, x, _, _ in samples
-                        if t >= start and t in other and abs(x - other[t]) < action.within_m
+                        if t >= start
+                        and t in other
+                        and abs(x - other[t]) < action.within_m
                     ),
                     None,
                 )
                 if start is None:
-                    failures.append(f"{name}: distance trigger was never reached")
+                    failures.append(
+                        f"{name}: distance trigger was never reached"
+                    )
                     continue
             if action.speed_kmh is not None:
                 before = min(samples, key=lambda row: abs(row[0] - start))
@@ -151,18 +202,28 @@ def verify_plan(plan, evidence, requested_gaps=None):
                 tolerance = max(3, abs(delta) * 0.35 / action.duration_s)
                 if abs(during[3] - (before[3] + delta / 2)) > tolerance:
                     failures.append(
-                        f"{name}: speed transition near {start:.1f} s differs from the plan"
+                        f"{name}: speed transition near {start:.1f} s "
+                        "differs from the plan"
                     )
             end = start + action.duration_s + 0.15
-            t, _, final_y, actual_speed = min(samples, key=lambda row: abs(row[0] - end))
+            t, _, final_y, actual_speed = min(
+                samples, key=lambda row: abs(row[0] - end)
+            )
             actual_lane = round(-final_y / 3.6 + 0.5)
             if (
                 abs(t - end) > 0.5
-                or (action.speed_kmh is not None and abs(actual_speed - action.speed_kmh) > 3)
+                or (
+                    action.speed_kmh is not None
+                    and abs(actual_speed - action.speed_kmh) > 3
+                )
                 or (action.lane is not None and actual_lane != action.lane)
             ):
-                failures.append(f"{name}: maneuver near {end:.1f} s differs from the plan")
-            observed.append({"time_s": t, "lane": actual_lane, "speed_kmh": actual_speed})
+                failures.append(
+                    f"{name}: maneuver near {end:.1f} s differs from the plan"
+                )
+            observed.append(
+                {"time_s": t, "lane": actual_lane, "speed_kmh": actual_speed}
+            )
         summaries.append(
             {
                 "actor": name,

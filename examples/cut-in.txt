@@ -1,0 +1,1 @@
+Generate a straight motorway cut-in scenario with exactly one traffic vehicle besides Ego. There are three lanes in each direction. Ego travels at 100 km/h. The traffic car starts 100 m ahead in the lane to the right, at the same speed. After 5 seconds it starts cutting into Ego's lane and slows down slightly.

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scenario Studio</title>
+  <link rel="stylesheet" href="/studio.css"><script defer src="/studio.js"></script>
+</head>
+<body>
+  <header>
+    <div><span class="logo" aria-hidden="true">◫</span><strong>Scenario Studio</strong><span id="standard">OpenSCENARIO 1.2</span></div>
+    <span id="state" class="pill" role="status">Ready</span>
+  </header>
+  <main>
+    <div class="column">
+      <form class="card" id="form">
+        <h1><label for="prompt">Scenario description</label></h1>
+        <textarea id="prompt" maxlength="8000" required placeholder="Describe the road, participants and what should happen…" rows="5"></textarea>
+        <p>Start from an example</p>
+        <div id="examples" class="row"></div>
+        <div class="options">
+          <label>Weather &amp; lighting
+            <select id="weather">
+              <option value="auto">From description</option>
+              <option value="day">Clear day</option>
+              <option value="rain">Rainy night · wet road</option>
+              <option value="fog">Fog · 80 m visibility</option>
+              <option value="night">Dry night</option>
+            </select>
+          </label>
+          <label>Output standards
+            <select id="version">
+              <option value="1.2">OSC 1.2 · ODR 1.7</option>
+              <option value="1.3">OSC 1.3 · ODR 1.7</option>
+            </select>
+          </label>
+        </div>
+        <label class="mode"><input id="xml-mode" type="checkbox" aria-describedby="xml-help"> Use full XML generation</label>
+        <p id="xml-help" class="mode-help">Ask the model to write both XML files directly. Use this for custom road layouts or triggers. Leave it off for automatic mode.</p>
+        <button id="submit" class="primary">Generate scenario</button>
+      </form>
+      <section class="card">
+        <div class="bar"><h2>Workflow</h2><output id="percent">0%</output></div>
+        <progress id="progress" max="4" value="0" aria-label="Completed stages"></progress>
+        <ol id="steps">
+          <li>Generate scenario</li><li>Validate XML</li><li>Validate simulation</li><li>Prepare results</li>
+        </ol>
+        <p id="feedback" aria-live="polite"></p>
+      </section>
+    </div>
+    <div class="column">
+      <section class="card preview">
+        <div class="bar toolbar"><h2>Preview</h2>
+          <div class="segments" aria-label="Preview mode">
+            <button id="simulation" aria-pressed="true">Simulation</button>
+            <button id="xml" aria-pressed="false">XML source</button>
+          </div>
+        </div>
+        <div id="visual" class="screen">
+          <div id="empty"><strong>Simulation preview</strong><p>Generate a scenario to inspect the recording.</p></div>
+          <div id="stream" aria-label="Interactive esmini replay" hidden></div>
+        </div>
+        <div id="source" class="screen" hidden>
+          <div class="row">
+            <button id="scenario" aria-pressed="true">OpenSCENARIO</button>
+            <button id="road" aria-pressed="false">OpenDRIVE</button>
+          </div>
+          <pre tabindex="0" aria-label="XML source"><code id="code">Generate a scenario to preview the XML.</code></pre>
+        </div>
+        <p id="replay-help" hidden>Click the video to focus. Press Space to pause or resume and K to cycle the camera.</p>
+        <div class="bar footer">
+          <span id="confidence" aria-live="polite">No recording yet</span>
+          <div class="row"><button id="desktop-replay" hidden>Open in esmini</button>
+            <button id="replay" disabled>Play 3D replay</button></div>
+        </div>
+      </section>
+      <section class="card">
+        <div class="bar"><h2>Generated files</h2><a id="trace" hidden>OSI trace ↓</a></div>
+        <div id="downloads"></div>
+      </section>
+      <section id="refinement" class="card" hidden>
+        <h2>Refine scenario</h2>
+        <div id="revision-history" hidden>
+          <p id="revision-request"></p>
+          <a id="revision-parent">View previous version</a>
+        </div>
+        <form id="refine-form">
+          <textarea id="refine-prompt" aria-label="Refinement instruction" maxlength="4000" required
+                    rows="3" placeholder="Describe what to change in these files…"></textarea>
+          <button type="submit" class="primary">Generate revision</button>
+        </form>
+      </section>
+      <details id="model-details" class="card" hidden>
+        <summary>Model messages</summary>
+        <div id="model-messages" aria-live="polite"></div>
+      </details>
+    </div>
+  </main>
+</body></html>

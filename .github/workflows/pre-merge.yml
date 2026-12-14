@@ -1,0 +1,32 @@
+name: pre-merge
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install system and shell-lint dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgl1 \
+            libxrandr2 \
+            libxinerama1 \
+            libfontconfig1 \
+            shellcheck \
+            shfmt
+      - name: Install Ruff
+        run: python -m pip install ruff
+      - name: Lint Python
+        run: |
+          ruff check studio scripts tests
+          ruff format --check studio scripts tests
+      - name: Lint and format shell scripts
+        run: |
+          shellcheck scripts/*.sh deploy/*.sh
+          shfmt -d -i 2 -ci scripts/*.sh deploy/*.sh
+      - run: bash scripts/bootstrap.sh
+      - run: .venv/bin/python -m unittest discover -s tests -v

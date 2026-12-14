@@ -1,0 +1,96 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="workflowSvg" viewBox="0 0 1120 690" class="w-full h-auto min-w-[760px] block select-none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="RAG OpenSCENARIO and OpenDRIVE 7-stage architecture workflow diagram" width="1120" height="690"><style>
+        text { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+      </style>
+              <defs>
+                <!-- Crisp Card Drop Shadow -->
+                <filter id="cardShadow" x="-8%" y="-8%" width="118%" height="122%">
+                  <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.06"/>
+                </filter>
+
+                <filter id="selectedCardShadow" x="-10%" y="-10%" width="122%" height="126%">
+                  <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#4f46e5" flood-opacity="0.18"/>
+                </filter>
+
+                <!-- Directional Arrowhead Markers -->
+                <marker id="arrowPrimary" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 1.5 2 L 10.5 6 L 1.5 10 z" fill="#2563eb"/>
+                </marker>
+
+                <marker id="arrowEmerald" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 1.5 2 L 10.5 6 L 1.5 10 z" fill="#059669"/>
+                </marker>
+
+                <marker id="arrowFeedback" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                  <path d="M 1.5 2 L 10.5 6 L 1.5 10 z" fill="#b45309"/>
+                </marker>
+              </defs>
+
+              <!-- Background Lane Hints (subtle engineering grouping) -->
+              <rect x="24" y="20" width="1072" height="176" rx="14" fill="#ffffff" fill-opacity="0.55" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 4"/>
+              <text x="42" y="39" font-size="11" font-weight="600" fill="#94a3b8" letter-spacing="0.06em">
+                STAGE I · INGESTION, QUERY EXPANSION &amp; DUAL RETRIEVAL (L → R)
+              </text>
+
+              <rect x="24" y="232" width="1072" height="176" rx="14" fill="#ffffff" fill-opacity="0.55" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 4"/>
+              <text x="42" y="251" font-size="11" font-weight="600" fill="#94a3b8" letter-spacing="0.06em">
+                STAGE II · SYNTHESIS, VALIDATION &amp; FALLBACK ROUTING (R → L)
+              </text>
+
+              <rect x="24" y="444" width="1072" height="222" rx="14" fill="#ffffff" fill-opacity="0.45" stroke="#e2e8f0" stroke-width="1" stroke-dasharray="4 4"/>
+              <text x="42" y="463" font-size="11" font-weight="600" fill="#94a3b8" letter-spacing="0.06em">
+                STAGE III · VERIFIED ARTIFACT &amp; FEEDBACK LOOPS
+              </text>
+
+              <!-- Connectors Layer (Rendered beneath cards so arrowheads meet edges cleanly) -->
+              <g id="connectorsLayer">
+                <!-- 1. Node 1 (right) -> Node 2 (left) -->
+                <path d="M 332 112 L 398 112" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrowPrimary)" class="connector-path"/>
+
+                <!-- 2. Node 2 (right) -> Node 3 (left) -->
+                <path d="M 688 112 L 754 112" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrowPrimary)" class="connector-path"/>
+
+                <!-- 3. Node 3 (bottom) -> Node 4 (top) -->
+                <path d="M 918 172 L 918 260" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrowPrimary)" class="connector-path"/>
+
+                <!-- 4. Node 4 (left) -> Node 5 (right) -->
+                <path d="M 754 324 L 688 324" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrowPrimary)" class="connector-path"/>
+
+                <!-- 5. Node 5 (left) -> Node 6 (right) -->
+                <path d="M 398 324 L 332 324" fill="none" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arrowPrimary)" class="connector-path"/>
+
+                <!-- 6. Node 6 (bottom) -> Node 7 (top) -->
+                <path d="M 182 384 L 182 482" fill="none" stroke="#059669" stroke-width="2.4" marker-end="url(#arrowEmerald)" class="connector-path"/>
+
+                <!-- Dashed Feedback Loop A: Node 5 (Validation fail) -> routes down & right to re-trigger Node 4 (XML Generation) -->
+                <path d="M 544 384 L 544 496 L 1056 496 L 1056 324 L 1082 324" fill="none" stroke="#b45309" stroke-width="2" stroke-dasharray="6 4" class="connector-path"/>
+                <path d="M 1056 324 L 1056 324 M 1056 324 L 1082 324" fill="none" stroke="none"/>
+                <!-- Separate clean segment entering Node 4 right edge with arrowhead -->
+                <path d="M 1056 496 L 1056 324 L 1082 324" fill="none" stroke="#b45309" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrowFeedback)" class="connector-path"/>
+
+                <!-- Dashed Fallback Loop B: Node 6 (Vague/Low-confidence fallback) -> routes down & right to re-query Node 2 (Hybrid Retrieval) -->
+                <path d="M 232 384 L 232 544 L 1072 544 L 1072 112 L 1044 112" fill="none" stroke="none"/>
+                <!-- Clean path from Node 6 bottom to bottom corridor -->
+                <path d="M 232 384 L 232 544 L 1072 544" fill="none" stroke="#b45309" stroke-width="2" stroke-dasharray="6 4" class="connector-path"/>
+                <!-- Vertical riser on far right up to Node 2's top-right re-entry -->
+                <path d="M 1072 544 L 1072 62 L 544 62 L 544 44" fill="none" stroke="#b45309" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrowFeedback)" class="connector-path"/>
+
+                <!-- Pill Badges for Dashed Loop Labels (Zero Text Overlap) -->
+                <g transform="translate(650, 483)">
+                  <rect x="0" y="0" width="256" height="22" rx="11" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.2"/>
+                  <text x="128" y="14.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#92400e">
+                    XSD / esmini Error → Self-Heal Retry (→ #4)
+                  </text>
+                </g>
+
+                <g transform="translate(636, 531)">
+                  <rect x="0" y="0" width="284" height="22" rx="11" fill="#fffbeb" stroke="#fcd34d" stroke-width="1.2"/>
+                  <text x="142" y="14.5" text-anchor="middle" font-size="10.5" font-weight="600" fill="#92400e">
+                    Low Confidence / Ambiguous → Re-Retrieve (→ #2)
+                  </text>
+                </g>
+              </g>
+
+              <!-- Dynamic Nodes Layer -->
+              <g id="nodesLayer"><g class="workflow-node-card" data-node-id="1" role="button" tabindex="0" aria-label="Stage 01: NL Prompt &amp; Query Rewrite"><rect x="42" y="54" width="290" height="118" rx="14" fill="#ffffff" stroke="#4f46e5" stroke-width="2.4" filter="url(#selectedCardShadow)"/><rect x="42" y="66" width="5" height="94" rx="2.5" fill="#4f46e5"/><rect x="60" y="68" width="54" height="20" rx="6" fill="#eef2ff"/><text x="87" y="82" text-anchor="middle" font-size="10.5" font-weight="700" fill="#4338ca" font-family="JetBrains Mono, monospace">STEP 01</text><rect x="170.8" y="68" width="145.2" height="20" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="243.4" y="81.5" text-anchor="middle" font-size="10" font-weight="500" fill="#475569" font-family="JetBrains Mono, monospace">VRU · CPNC · Cut-in</text><text x="60" y="112" font-size="14.5" font-weight="600" fill="#0f172a">NL Prompt &amp; Query Rewrite</text><text x="60" y="136" font-size="12" font-weight="400" fill="#475569">Slang-to-NCAP/ALKS &amp; HyDE expansion</text><text x="60" y="158" font-size="10.5" font-weight="500" fill="#4f46e5">● Editing in Inspector</text></g><g class="workflow-node-card" data-node-id="2" role="button" tabindex="0" aria-label="Stage 02: Dual-Index Hybrid Retrieval"><rect x="398" y="54" width="290" height="118" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4" filter="url(#cardShadow)"/><rect x="398" y="66" width="5" height="94" rx="2.5" fill="#0d9488"/><rect x="416" y="68" width="54" height="20" rx="6" fill="#f0fdfa"/><text x="443" y="82" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f766e" font-family="JetBrains Mono, monospace">STEP 02</text><rect x="513.2" y="68" width="158.79999999999998" height="20" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="592.6" y="81.5" text-anchor="middle" font-size="10" font-weight="500" fill="#475569" font-family="JetBrains Mono, monospace">Dense + BM25 + Filter</text><text x="416" y="112" font-size="14.5" font-weight="600" fill="#0f172a">Dual-Index Hybrid Retrieval</text><text x="416" y="136" font-size="12" font-weight="400" fill="#475569">scenario_index + map_index (.xodr)</text><text x="416" y="158" font-size="10.5" font-weight="500" fill="#94a3b8">Click to inspect &amp; edit</text></g><g class="workflow-node-card" data-node-id="3" role="button" tabindex="0" aria-label="Stage 03: Context &amp; Map Alignment"><rect x="754" y="54" width="290" height="118" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4" filter="url(#cardShadow)"/><rect x="754" y="66" width="5" height="94" rx="2.5" fill="#4f46e5"/><rect x="772" y="68" width="54" height="20" rx="6" fill="#eef2ff"/><text x="799" y="82" text-anchor="middle" font-size="10.5" font-weight="700" fill="#4338ca" font-family="JetBrains Mono, monospace">STEP 03</text><rect x="882.8" y="68" width="145.2" height="20" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="955.4" y="81.5" text-anchor="middle" font-size="10" font-weight="500" fill="#475569" font-family="JetBrains Mono, monospace">s = L_road - d_junc</text><text x="772" y="112" font-size="14.5" font-weight="600" fill="#0f172a">Context &amp; Map Alignment</text><text x="772" y="136" font-size="12" font-weight="400" fill="#475569">Bind .xodr s-coords &amp; parameters</text><text x="772" y="158" font-size="10.5" font-weight="500" fill="#94a3b8">Click to inspect &amp; edit</text></g><g class="workflow-node-card" data-node-id="4" role="button" tabindex="0" aria-label="Stage 04: LLM OpenSCENARIO Synthesis"><rect x="754" y="264" width="290" height="118" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4" filter="url(#cardShadow)"/><rect x="754" y="276" width="5" height="94" rx="2.5" fill="#7c3aed"/><rect x="772" y="278" width="54" height="20" rx="6" fill="#f5f3ff"/><text x="799" y="292" text-anchor="middle" font-size="10.5" font-weight="700" fill="#6d28d9" font-family="JetBrains Mono, monospace">STEP 04</text><rect x="869.2" y="278" width="158.79999999999998" height="20" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="948.6" y="291.5" text-anchor="middle" font-size="10" font-weight="500" fill="#475569" font-family="JetBrains Mono, monospace">Storyboard &amp; Triggers</text><text x="772" y="322" font-size="14.5" font-weight="600" fill="#0f172a">LLM OpenSCENARIO Synthesis</text><text x="772" y="346" font-size="12" font-weight="400" fill="#475569">Generate OpenSCENARIO 1.x XML</text><text x="772" y="368" font-size="10.5" font-weight="500" fill="#94a3b8">Click to inspect &amp; edit</text></g><g class="workflow-node-card" data-node-id="5" role="button" tabindex="0" aria-label="Stage 05: XSD &amp; esmini Validation"><rect x="398" y="264" width="290" height="118" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4" filter="url(#cardShadow)"/><rect x="398" y="276" width="5" height="94" rx="2.5" fill="#7c3aed"/><rect x="416" y="278" width="54" height="20" rx="6" fill="#f5f3ff"/><text x="443" y="292" text-anchor="middle" font-size="10.5" font-weight="700" fill="#6d28d9" font-family="JetBrains Mono, monospace">STEP 05</text><rect x="540.4" y="278" width="131.6" height="20" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="606.1999999999999" y="291.5" text-anchor="middle" font-size="10" font-weight="500" fill="#475569" font-family="JetBrains Mono, monospace">XSD · esmini Loop</text><text x="416" y="322" font-size="14.5" font-weight="600" fill="#0f172a">XSD &amp; esmini Validation</text><text x="416" y="346" font-size="12" font-weight="400" fill="#475569">Schema check &amp; dry-run self-heal</text><text x="416" y="368" font-size="10.5" font-weight="500" fill="#94a3b8">Click to inspect &amp; edit</text></g><g class="workflow-node-card" data-node-id="6" role="button" tabindex="0" aria-label="Stage 06: Fallback &amp; Multi-Candidate Rank"><rect x="42" y="264" width="290" height="118" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4" filter="url(#cardShadow)"/><rect x="42" y="276" width="5" height="94" rx="2.5" fill="#0d9488"/><rect x="60" y="278" width="54" height="20" rx="6" fill="#f0fdfa"/><text x="87" y="292" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0f766e" font-family="JetBrains Mono, monospace">STEP 06</text><rect x="164" y="278" width="152" height="20" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="240" y="291.5" text-anchor="middle" font-size="10" font-weight="500" fill="#475569" font-family="JetBrains Mono, monospace">Top-K Rerank / Guard</text><text x="60" y="322" font-size="14.5" font-weight="600" fill="#0f172a">Fallback &amp; Multi-Candidate R…</text><text x="60" y="346" font-size="12" font-weight="400" fill="#475569">Handle vague queries &amp; low scores</text><text x="60" y="368" font-size="10.5" font-weight="500" fill="#94a3b8">Click to inspect &amp; edit</text></g><g class="workflow-node-card" data-node-id="7" role="button" tabindex="0" aria-label="Stage 07: Verified .xosc Scenario Output"><rect x="42" y="486" width="290" height="118" rx="14" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.4" filter="url(#cardShadow)"/><rect x="42" y="498" width="5" height="94" rx="2.5" fill="#059669"/><rect x="60" y="500" width="54" height="20" rx="6" fill="#ecfdf5"/><text x="87" y="514" text-anchor="middle" font-size="10.5" font-weight="700" fill="#047857" font-family="JetBrains Mono, monospace">STEP 07</text><rect x="211.60000000000002" y="500" width="104.39999999999999" height="20" rx="6" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1"/><text x="263.8" y="513.5" text-anchor="middle" font-size="10" font-weight="500" fill="#475569" font-family="JetBrains Mono, monospace">Ready for Sim</text><text x="60" y="544" font-size="14.5" font-weight="600" fill="#0f172a">Verified .xosc Scenario Output</text><text x="60" y="568" font-size="12" font-weight="400" fill="#475569">Simulation-ready XML + map ref</text><text x="60" y="590" font-size="10.5" font-weight="500" fill="#94a3b8">Click to inspect &amp; edit</text></g></g>
+            </svg>

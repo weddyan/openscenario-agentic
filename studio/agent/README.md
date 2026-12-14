@@ -1,20 +1,109 @@
 # Generation agent
 
-The CLI and HTTP worker use the same persistent run directory. Retrieval precedes model calls. The model composes a Scene with actor-specific timed actions and optional longitudinal distance conditions. Actor names are Ego and Traffic1 through Traffic16. Lane 1 is leftmost. Positive gap_m places an actor ahead. Each action can target a speed, lane or both. within_m adds a distance condition relative to another named actor, combined with at_s. Conditional scenes allow 30 extra simulated seconds. The full XML route handles layouts and actions beyond this representation.
+The agent coordinates retrieval, model generation, validation, simulation,
+evidence checks, and repair. The CLI and web worker use the same agent and
+store each run under `STUDIO_DATA/runs/<run-id>/`.
 
-The validator and simulator run as separate MCP stdio child processes. Each attempt keeps its own files. The assessor compares OSI samples to the plan, checks selected explicit constraints and asks the model to judge agreement with the original prompt. Numeric quantities and restrictive language increase the internal retry target. A completed simulation survives a failed repair, weak grade or assessment outage. Only recorded runs are replayable. Failed runs expose any draft pair for inspection.
+## Run lifecycle
 
-Use `scenario-studio generate "BRIEF" --weather rain --version 1.3` for a rainy night. Other weather options are auto, day, fog and night. Pass `--mode xml` to bypass composition.
+For each attempt, the agent:
 
-Add measurable requirements in checks.py and expose their measurements through a simulation analyzer. Extend the highway tool only for scenarios it can represent exactly. Use raw XML for other topologies. Model settings are operator-owned and loaded at process startup.
+1. Retrieves scenario examples and a compatible road from the configured
+   retrieval backend.
+2. Selects a typed planner or full-XML generation route.
+3. Writes `scenario.xosc` and `road.xodr` into the attempt directory.
+4. Calls the validator and simulator through their MCP stdio services.
+5. Compares measured OSI evidence with the plan and explicit requirements.
+6. If needed, feeds actionable diagnostics into another attempt, subject to
+   the configured attempt budget.
 
-Additional hard acceptance rules can be registered under scenario_studio.checks as callables taking the Requirements object and the complete analyzer evidence dictionary. Return a list of failed checks; an empty list means the checks passed.
+The run directory retains the files for each attempt. A completed simulation
+remains available for inspection even if a later repair or model assessment
+does not succeed. Treat any draft that did not pass validation and simulation
+as unvalidated.
 
-In auto mode, an intersection request asks the model for a JunctionPlan. The
-plan combines an ego start distance and speed with per-vehicle approach, speed,
-distance to entry or signed gap from Ego. The compiler builds straight-through
-routes on the pinned Vector NCAP intersection and validates the map against
-the OpenDRIVE 1.7 profile. OSI checks compare each participant with its plan.
-The planner reports unsupported requirements such as traffic lights, turns,
-pedestrians and timed junction actions. Full XML mode remains available for
-authoring more complex topologies.
+## Generation routes
+
+### Typed scenes
+
+The highway composer represents `Ego` and `Traffic1` through `Traffic16`.
+Lane 1 is the leftmost lane. Vehicles have an initial lane, speed, and signed
+longitudinal gap; a positive gap places a vehicle ahead of Ego. Timed actions
+can change speed, lane, or both. An action can also specify `within_m` and a
+relative actor, so that its trigger depends on a measured separation as well
+as its scheduled time.
+
+Typed scenes are compiled to self-contained XML on the supported straight
+road. The simulator evidence is compared against the plan, including initial
+placement, speed, actor type, lane, action timing, and action endpoints.
+
+In auto mode, a separate junction plan can compile supported straight-through
+traffic on the pinned Vector NCAP intersection map. The planner reports
+unsupported requests such as traffic lights, turns, pedestrians, or timed
+junction actions rather than treating them as implemented. Use full-XML mode
+for other topologies, while accounting for the validator profile and
+simulator's feature coverage.
+
+### Full XML
+
+Full-XML generation asks the model to author both documents. Use it for road
+layouts and actions that do not fit the typed representation:
+
+```bash
+scenario-studio generate "Describe the complete scenario" --mode xml
+```
+
+The route still uses the normal validation, simulation, and evidence pipeline.
+Its coverage depends on the selected model, the validator's standalone
+profile, and the simulator. Inspect the returned artifacts for important
+behaviors.
+
+## Requirements and acceptance checks
+
+[`checks.py`](checks.py) defines explicit measurable requirements and
+compares them to simulation evidence. New measurements should be implemented
+in the [simulation analyzer](../simulation/README.md); add a hard check here
+when the measured behavior must gate acceptance.
+
+Additional project checks can be registered using the
+`scenario_studio.checks` Python entry point group. A check receives a
+`Requirements` object and the complete analyzer evidence dictionary and
+returns a list of failed checks. An empty list means the plugin found no
+additional failures.
+
+```python
+def check(requirements, evidence):
+    """Return actionable failures for one run."""
+    if requirements.behavior == "free_drive":
+        if not evidence["motion"]["free_drive"]:
+            return ["Expected an Ego-only trace"]
+    return []
+```
+
+Register the callable in the contributing package's `pyproject.toml`:
+
+```toml
+[project.entry-points."scenario_studio.checks"]
+my_checks = "my_package.checks:check"
+```
+
+Install the package in the same environment as Scenario Studio and restart
+the process so its entry point is discovered. Add a focused regression test
+for each new acceptance rule.
+
+## Model configuration and debugging
+
+Model settings are read when the process starts. `STUDIO_MODEL_URL` selects
+the OpenAI-compatible endpoint, `STUDIO_MODEL` selects the model, and
+`STUDIO_API_KEY` supplies an optional credential. Set
+`STUDIO_JSON_MODE=object` only for providers that require JSON-object mode
+instead of the default structured-output mode. `STUDIO_MODEL_TIMEOUT` and
+`STUDIO_ATTEMPTS` control the request timeout and effective repair budget.
+
+The web workspace can display the exact model messages recorded for a run.
+They may contain the original brief, retrieved excerpts, generated XML, or
+repair diagnostics; protect them as run data.
+
+For the complete configuration list and installation commands, see the
+[top-level guide](../../README.md). For HTTP workflow and run-artifact
+behavior, see the [web workspace guide](../web/README.md).

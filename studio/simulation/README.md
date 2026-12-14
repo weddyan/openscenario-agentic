@@ -1,13 +1,83 @@
 # Simulation and evidence
 
-Use `scenario-studio simulate SCENARIO ROAD --prompt TEXT` to run a fresh attempt, or `scenario-studio analyze TRACE ROAD` to analyze an existing recording. Start `scenario-studio mcp simulator` for MCP. Its run_trace tool accepts a run ID, attempt number and original prompt, reads files from STUDIO_DATA/runs/ID/ATTEMPT, validates them and returns observations. The default simulator uses a 0.05 s fixed step, a 45 s wall-clock timeout, native DAT replay and OSI 3.5 GroundTruth.
+The simulator executes validated XML and records OSI GroundTruth. The
+analyzer converts that trace into JSON-serializable evidence used by the
+generation agent's acceptance checks.
 
-Register a factory under the Python entry point group scenario_studio.simulators. Select it with STUDIO_SIMULATOR. Implement run(directory, timeout) returning an OSI file path and replay(directory) to open the adapter's viewer. The current web bundle expects trace.osi and replay.dat plus road.xodr. An adapter may store its own replay representation in replay.dat. Configure the same adapter on the desktop launcher.
+Run a supplied pair, inspect an existing trace, or start the simulator MCP
+service:
 
-Register an Analyzer factory under scenario_studio.analyzers. observe(frame) receives each decoded protobuf GroundTruth. result() returns JSON-serializable evidence under the entry point name. Built-in motion analysis retains actor summaries across frames. It projects positions into the ego heading, checks assigned lane IDs, counts vehicles, and measures initial/final speed. Cut-in onset uses a lateral displacement of 0.1 m and a 1 s timing tolerance. Following requires a lead in the same lane throughout the measured interval. Free drive currently means an ego-only trace. Road counts use OpenDRIVE driving lanes on both sides per section. The built-in thresholds target short straight-road scenes. STUDIO_SLOWDOWN_MIN/MAX set the accepted speed drop in km/h (defaults 1 and 15). Add hard rules in agent/checks.py for new required measurements.
+```bash
+scenario-studio simulate scenario.xosc road.xodr \
+  --prompt "A car follows a lead vehicle"
+scenario-studio analyze trace.osi road.xodr
+scenario-studio mcp simulator
+```
 
-Cut-in attribution compares consecutive lane assignments. A traffic vehicle must enter a lane occupied by Ego in both samples. Ego moving into the traffic vehicle's lane can produce a similar lateral-distance curve and is covered by a separate negative esmini integration test.
+The `run_trace` MCP tool reads an attempt from
+`STUDIO_DATA/runs/<run-id>/<attempt>/`, validates its XML, runs the configured
+simulator, and returns observations. The default esmini adapter uses a fixed
+0.05-second step, a 45-second wall-clock timeout, native DAT replay, and OSI
+3.5 GroundTruth. Override the simulator timeout with `STUDIO_SIM_TIMEOUT`.
 
-For paired lead cars, the analyzer records initial lane assignments and the lateral offset in Ego coordinates. Positive lateral offset points left. Consecutive speed samples give deceleration in m/s². The lead-braking check requires at least 0.25 seconds at 5 m/s² or stronger deceleration by the requested lead.
+## Add a simulator adapter
 
-For composed scenes, tracks retain approximately five samples per second keyed by the entity name in OSI source references. The agent checks initial lane, signed gap, speed, proximity and action endpoints. Hard braking accumulates time above 5 m/s² of deceleration. Deceleration onset uses 0.3 m/s². Motion inference for bends, intersections and non-vehicle actors needs scenario-specific analyzers.
+Register a factory under `scenario_studio.simulators` and select it with
+`STUDIO_SIMULATOR`. The adapter implements `run(directory, timeout)`, which
+returns the produced OSI trace path, and `replay(directory)` for its viewer:
+
+```toml
+[project.entry-points."scenario_studio.simulators"]
+my-simulator = "my_package.simulation:create_adapter"
+```
+
+The web replay bundle expects `trace.osi`, `replay.dat`, and `road.xodr` in the
+attempt directory. A custom adapter may use its own replay representation in
+`replay.dat`; implement the replay method consistently for the desktop
+launcher. Install the plugin in the same environment and configure the same
+adapter wherever the web app or launcher runs.
+
+## Add an analyzer
+
+Register an analyzer factory under `scenario_studio.analyzers`. The analyzer
+receives each decoded protobuf GroundTruth frame through `observe(frame)` and
+returns JSON-serializable evidence from `result()`:
+
+```toml
+[project.entry-points."scenario_studio.analyzers"]
+my-analyzer = "my_package.analysis:create_analyzer"
+```
+
+Keep evidence stable and explicit: include actor identity, units, and the
+measurement interval needed by any acceptance check. Analyzer plugins add
+measurements; add hard acceptance requirements in
+[`checks.py`](../agent/checks.py) when a measurement must gate a run. Add
+tests with representative traces, including negative cases where
+similar-looking motion should not count as the requested behavior.
+
+## Built-in measurement boundaries
+
+The built-in motion analysis retains actor summaries across frames, projects
+positions into Ego coordinates, tracks lane assignments, counts vehicles,
+and measures initial and final speeds. Existing checks use scenario-specific
+assumptions that should be preserved or deliberately updated alongside tests:
+
+- Cut-in onset uses 0.1 m lateral displacement and a 1-second timing
+  tolerance. A traffic vehicle must enter a lane occupied by Ego in both
+  samples; Ego moving toward the traffic vehicle is a negative case.
+- Following requires a lead vehicle in the same lane throughout the measured
+  interval. Free drive currently means an Ego-only trace.
+- Road lane counts use OpenDRIVE driving lanes on both sides per section.
+- Slight slowdown uses `STUDIO_SLOWDOWN_MIN` and `STUDIO_SLOWDOWN_MAX`, in
+  km/h; defaults are 1 and 15.
+- Lead braking requires a requested lead to accumulate at least 0.25 seconds
+  of deceleration at 5 m/s² or stronger.
+- Typed plans compare initial lane, signed gap, speed, action timing, and
+  action endpoints against the observed track.
+
+These checks are tuned for short, mostly straight scenes. Bends,
+intersections, non-vehicle actors, and protocol-specific certification need
+additional scenario-specific measurements and tests.
+
+For environment settings, setup, and acceptance testing, see the
+[top-level guide](../../README.md).

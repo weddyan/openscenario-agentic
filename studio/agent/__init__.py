@@ -18,7 +18,12 @@ from studio.agent.crossing import (
     supports_occluded_crossing,
 )
 from studio.agent.highway import Scene, render_scene
-from studio.agent.junction import check_junction, render_basic_junction, supports_basic_junction
+from studio.agent.junction import (
+    check_junction,
+    render_basic_junction,
+    supports_basic_junction,
+    supports_lead_and_cross_traffic,
+)
 from studio.agent.model import Grade, XmlPair, ask
 from studio.agent.options import Options, configure
 from studio.agent.placement import (
@@ -118,7 +123,8 @@ def generate(run: Path):
             )
         )
         crossing = options.mode == "auto" and supports_occluded_crossing(prompt)
-        junction = options.mode == "auto" and supports_basic_junction(prompt)
+        lead_and_cross = options.mode == "auto" and supports_lead_and_cross_traffic(prompt)
+        junction = options.mode == "auto" and (supports_basic_junction(prompt) or lead_and_cross)
         composed_example = crossing or junction
         requested_gaps = explicit_gaps(prompt)
         context["explicit_signed_offsets_m"] = requested_gaps
@@ -150,7 +156,7 @@ def generate(run: Path):
                 if crossing:
                     xosc, xodr = render_occluded_crossing()
                 elif junction:
-                    xosc, xodr = render_basic_junction()
+                    xosc, xodr = render_basic_junction(lead_and_cross)
                 elif raw:
                     plan = None
                     words = re.findall(
@@ -249,9 +255,14 @@ def generate(run: Path):
                         "checks": "Ego moving, parked car stationary, pedestrian starts beyond the parked car and traverses Ego's lane",
                     }
                 if junction:
-                    junction_failures = check_junction(evidence)
+                    junction_failures = check_junction(evidence, lead_and_cross)
                     failures.extend(junction_failures)
-                    evidence["junction_crossing"] = {"both_vehicles_crossed": not junction_failures}
+                    evidence["junction_crossing"] = {
+                        "requested_routes_observed": not junction_failures,
+                        "layout": "same-lane lead and left cross traffic"
+                        if lead_and_cross
+                        else "perpendicular straight-through routes",
+                    }
                 evidence["motion"].pop("tracks", None)
                 evidence["observed_actors"] = actors
                 candidate["failures"] = failures

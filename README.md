@@ -57,6 +57,7 @@ Set `STUDIO_MODEL_URL` and `STUDIO_MODEL` to use another provider. Runtime asset
 | [Deploy](deploy/README.md) | Docker, k3d, Kubernetes, replay |
 | [Web workspace](studio/web/README.md) | API, model messages, run artifacts |
 | [Generation agent](studio/agent/README.md) | Typed plans, XML, repair |
+| [MCP services](docs/contributing-mcp.md) | Tool responses, recording verification, LLM inputs |
 | [Retrieval](studio/retrieval/README.md) | Corpora, sidecars, indexing |
 | [Validation](studio/validation/README.md) and [simulation](studio/simulation/README.md) | XML rules, OSI evidence, extension points |
 

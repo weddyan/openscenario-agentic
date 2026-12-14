@@ -4,8 +4,8 @@ import asyncio
 import json
 import os
 import sys
-from base64 import b64decode
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import NotRequired, Protocol, TypedDict
 
 from mcp import ClientSession, StdioServerParameters
@@ -13,7 +13,7 @@ from mcp.client.stdio import stdio_client
 from mcp.client.streamable_http import streamablehttp_client
 
 from studio.settings import SIM_TIMEOUT
-from studio.simulation.service import MAX_RECORDING_BYTES, RECORDINGS
+from studio.simulation.recordings import import_recordings, recording_root
 
 
 class TraceResult(TypedDict):
@@ -82,37 +82,30 @@ class HttpScenarioServices:
         if run_id != self.run.name or not 1 <= attempt <= 20:
             raise ValueError("Invalid run or attempt")
         directory = self.run / str(attempt)
-        result = asyncio.run(
-            call_http(
-                self.simulator_url,
-                "simulate_xml",
-                {
-                    "xosc": (directory / "scenario.xosc").read_text(
-                        encoding="utf-8"
-                    ),
-                    "xodr": (directory / "road.xodr").read_text(
-                        encoding="utf-8"
-                    ),
-                    "prompt": prompt,
-                },
-                timeout=SIM_TIMEOUT + 30,
+        with TemporaryDirectory(
+            prefix="recordings-", dir=recording_root()
+        ) as exchange_dir:
+            exchange = Path(exchange_dir)
+            result = asyncio.run(
+                call_http(
+                    self.simulator_url,
+                    "simulate_xml",
+                    {
+                        "xosc": (directory / "scenario.xosc").read_text(
+                            encoding="utf-8"
+                        ),
+                        "xodr": (directory / "road.xodr").read_text(
+                            encoding="utf-8"
+                        ),
+                        "prompt": prompt,
+                        "exchange_id": exchange.name,
+                    },
+                    timeout=SIM_TIMEOUT + 30,
+                )
             )
-        )
-        recordings = result.pop("recordings", {})
-        if (
-            recordings.keys() != set(RECORDINGS)
-            or sum(len(encoded) for encoded in recordings.values())
-            > 4 * ((MAX_RECORDING_BYTES + 2) // 3) + 4
-        ):
-            raise ValueError("Unexpected simulator recordings")
-        decoded = {
-            name: b64decode(encoded, validate=True)
-            for name, encoded in recordings.items()
-        }
-        if sum(map(len, decoded.values())) > MAX_RECORDING_BYTES:
-            raise ValueError("Unexpected simulator recordings")
-        for name, contents in decoded.items():
-            (directory / name).write_bytes(contents)
+            import_recordings(
+                exchange, result.pop("recordings", None), directory
+            )
         return result
 
 

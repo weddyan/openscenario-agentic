@@ -6,9 +6,9 @@ The [Dockerfile](Dockerfile) builds the Studio web app and both MCP services. Th
 | --- | --- | --- |
 | `scenario-studio` | Serves the UI and API, retrieves examples, calls the model and both MCP services, and publishes run results. | PVC at `/data` for the index, run state, XML, and recordings. |
 | `scenario-studio-validator` | Validates XML pairs sent over MCP Streamable HTTP. | Bundled local schemas. |
-| `scenario-studio-simulator` | Runs esmini, analyzes the OSI trace, and returns evidence and recordings over MCP Streamable HTTP. | Temporary per-call directory. |
+| `scenario-studio-simulator` | Runs esmini, analyzes the OSI trace, and returns evidence and recording references over MCP Streamable HTTP. | Temporary working directory and shared recordings PVC. |
 
-Studio calls the two MCP `ClusterIP` Services over Kubernetes service DNS in the same namespace. The MCP Pods have no shared run volume. Their ingress policy allows Studio Pods in the same namespace when the cluster networking plugin enforces NetworkPolicy. Publish only the Studio web Service. Native users can continue with [the local launcher](../docs/install.md#start-the-native-web-workspace), which uses MCP over stdio.
+Studio calls the two MCP `ClusterIP` Services over Kubernetes service DNS in the same namespace. The Studio and simulator Pods share a recordings PVC at `/recordings`. The simulator sends file references and SHA-256 digests, and Studio verifies the files before saving them in the run PVC. Their ingress policy allows Studio Pods in the same namespace when the cluster networking plugin enforces NetworkPolicy. Publish only the Studio web Service. Native users can continue with [the local launcher](../docs/install.md#start-the-native-web-workspace), which uses MCP over stdio.
 
 ## Local k3d on macOS
 
@@ -183,11 +183,11 @@ docker build -f deploy/Dockerfile --target validator \
 docker run --rm -i scenario-studio-validator:local
 ```
 
-For the simulator image in stdio mode, mount `/data` with the persisted run files. The Kubernetes manifest selects Streamable HTTP mode for both MCP images. In that mode the simulator receives XML and returns evidence and recordings without a run-volume mount. See [MCP tool contracts](../docs/contributing-mcp.md#tool-contracts).
+For the simulator image in stdio mode, mount `/data` with the persisted run files. The Kubernetes manifest selects Streamable HTTP mode for both MCP images. In that mode the simulator receives XML, publishes recordings to the exchange volume, and returns evidence and a file manifest. See [MCP tool contracts](../docs/contributing-mcp.md#tool-contracts).
 
 ## Deploy to a managed Kubernetes cluster
 
-The manifest creates three single-replica Deployments and internal Services. Only Studio mounts the 2 GiB `ReadWriteOnce` PVC. It assumes that the cluster has a default storage class. If it does not, edit the PVC in `kubernetes.yaml` to select an available class and suitable capacity.
+The manifest creates three single-replica Deployments and internal Services. Only Studio mounts the 2 GiB run PVC. Studio and the simulator share a separate 2 GiB `ReadWriteOnce` recordings PVC. For cross-node mounts, provision the recordings claim with `ReadWriteMany` and a compatible storage class before applying the manifest. It assumes that the cluster has a default storage class. If it does not, edit the PVC in `kubernetes.yaml` to select an available class and suitable capacity.
 
 1. Build the three images after preparing Linux assets.
 2. Push them to a registry the cluster can access.

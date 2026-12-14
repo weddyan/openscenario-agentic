@@ -9,6 +9,7 @@ Environment variables are read when the process starts. Defaults shown here matc
 | `STUDIO_API_KEY`       | Unset                                                                                             | Optional bearer token for model providers that require one. Store it as a secret, not in source control. |
 | `STUDIO_VALIDATOR_MCP_URL` | Unset | Validator Streamable HTTP endpoint. Configure both MCP URLs to use HTTP. |
 | `STUDIO_SIMULATOR_MCP_URL` | Unset | Simulator Streamable HTTP endpoint. Leave both MCP URLs unset to use stdio. |
+| `STUDIO_RECORDING_DIR` | Unset | Existing shared directory for HTTP recording exchange. Mount the same volume in Studio and the simulator. The Kubernetes manifest uses `/recordings`. |
 | `STUDIO_MCP_ALLOWED_HOSTS` | Unset | Space-separated extra Host header values, including the port, accepted by an HTTP MCP server. Loopback hosts on the listening port are included automatically. |
 | `STUDIO_JSON_MODE`     | Unset                                                                                             | Set to `object` for providers that support JSON-object output but not JSON Schema output.                |
 | `STUDIO_MODEL_TIMEOUT` | `60` seconds                                                                                      | Model request timeout; accepts a numeric number of seconds.                                              |

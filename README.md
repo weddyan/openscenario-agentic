@@ -52,7 +52,7 @@ bash scripts/local.sh native
 
 Open [the local workspace](http://127.0.0.1:8000) and try the brief in [examples/cut-in.txt](examples/cut-in.txt). The launcher can start Ollama and pull `qwen2.5-coder:3b`. Inspect the measured behavior, XML, and replay before using the result. A runnable scene may be marked for review when behavior does not match the brief.
 
-[Watch the Web workflow and desktop replay](docs/demo-run.gif).
+![Scenario Studio demo showing scenario generation, XML preview, and desktop replay](docs/demo-run.gif)
 
 Prompts, retrieved excerpts included in model messages, generated XML, and run evidence are stored under `STUDIO_DATA/runs/`, defaulting to `.studio/runs/` locally and `/data/runs/` in Kubernetes. A remote model provider receives the original request, selected retrieval context and generation or repair inputs, plus summarized measurements for grading. Recordings stay with Studio. [Run data and model requests](studio/web/README.md)
 

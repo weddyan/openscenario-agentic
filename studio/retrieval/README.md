@@ -18,11 +18,44 @@ indexed as a right-side cut-in.
    the model. Validation and simulation still check the generated result.
 
 The default backend combines SQLite FTS5 keyword search (BM25), normalized
-1024-bucket hashed term vectors, vocabulary aliases, and scenario/map
+sparse log-frequency term vectors, vocabulary aliases, and scenario/map
 compatibility. The vectors represent terms, so clear English descriptions
 and concrete maneuver vocabulary improve discoverability. The default CLI
 search returns up to three scenarios and one map. The agent requests up to
 one scenario and one map for model context.
+
+SQLite ranks scenarios and maps separately with BM25. The agent reranks
+up to 48 lexical scenario candidates with term vectors and metadata.
+Exact protocol matches also enter this set, even when they fall below
+the lexical cutoff. Python callers can raise the candidate count by
+requesting more than 48 results from `search`. Cut-in, cut-out, and
+junction turn requests favor matching maneuver tags. All maps remain
+eligible so a linked road can win even
+when its filename shares no query terms. Junction requests prioritize
+junction topology before lane compatibility and linked paths.
+
+With multiple indexed scenarios and no scenario match, the backend
+returns only a matching road or an empty list. A single-scenario corpus
+keeps its sole example as a default. An entirely empty index still
+raises a configuration error. Reimporting one source updates its own
+FTS entries in the same transaction. Existing SQLite indexes acquire
+the lookup indexes automatically on first use.
+
+SQLite schema v5 rebuilds vectors from existing tokens on first use.
+Each term has weight `1 + ln(count)` before L2 normalization. The dot
+product computes cosine similarity without hash collisions. Chinese
+traffic phrases in [the vocabulary](vocabulary.py) add English search
+cues. This covers specific phrases, not general translation. Unless the
+query specifies a protocol, different base templates rank ahead of
+repeated sweeps of the same template and protocol.
+
+Reindex the original XML to import new annotation cues and joint
+parameter distributions. The `payload.parameter_groups` arrays keep
+each distribution separate and preserve its alternative rows. Flat
+`key_parameters` are search summaries. Do not combine their values
+independently. The prompt uses one intact joint row when it fits.
+For large XML templates the agent selects a complete event within the
+budget to keep its trigger and actions together.
 
 ## What is an example card?
 

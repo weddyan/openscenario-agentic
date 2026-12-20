@@ -42,6 +42,22 @@ class JunctionPlan(BaseModel, extra="forbid"):
     unsupported_requirements: list[str] = Field(default_factory=list)
 
 
+def explicit_turn(prompt):
+    """Identify affirmative turn commands outside the straight-through route."""
+    return bool(
+        re.search(
+            r"(?:自车|主车|车辆)(?:必须|需要|应当|要)?(?:在[^，。]{0,8}路口)?[左右]转",
+            prompt,
+        )
+        or re.search(
+            r"\b(?:ego|car|truck|bus|vehicle)\s+"
+            r"(?:(?:must|should|will|shall)\s+)?turns?\s+(?:left|right)\b",
+            prompt,
+            re.I,
+        )
+    )
+
+
 def bind_junction_constraints(plan, prompt):
     """Anchor a distance named explicitly for Ego and check lead ordering."""
     text = " ".join(prompt.lower().split())
@@ -54,7 +70,6 @@ def bind_junction_constraints(plan, prompt):
     )
     if ego_distance:
         plan.ego_distance_m = float(ego_distance[1])
-    if ego_distance:
         speed = re.match(
             r"\s+at\s+(\d+(?:\.\d+)?)\s*(?:km/h|kph)\b",
             text[ego_distance.end() :],

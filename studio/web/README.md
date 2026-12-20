@@ -24,6 +24,11 @@ The default queue and run data are local to the process and persistent `STUDIO_D
 
 `POST /api/runs` accepts a prompt and optional `options` for `version`, `weather`, and `mode`. The URL fragment can reopen a run after refreshing the browser.
 
+Poll until the stage is `complete`, `failed` or `needs_input`. In the
+last case, show the question in `summary` and submit a new request with
+the complete revised brief. No model or simulator has run. The CLI
+returns `question` in the run JSON and exits with status 2 in this case.
+
 ## Model messages
 
 Expand **Model messages** to inspect the system and user messages sent during

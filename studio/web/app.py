@@ -57,6 +57,7 @@ def result(run_id):
     ] not in (
         "failed",
         "complete",
+        "needs_input",
     )
     if interrupted:
         state["stage"] = "failed"
@@ -99,7 +100,7 @@ def result(run_id):
         if score >= 55
         else "Low"
     )
-    summary = None
+    summary = state.get("question") if state["stage"] == "needs_input" else None
     if replayable:
         summary = "Schema and simulation checks passed. "
         summary += (

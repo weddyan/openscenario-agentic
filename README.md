@@ -13,7 +13,7 @@ This diagram shows the native workflow. Kubernetes uses the same generation loop
 
 ![Closed-loop scenario generation and evidence review](docs/rag-openscenario-workflow.svg)
 
-1. **Retrieve** relevant scenario and road examples with SQLite FTS5/BM25, deterministic hashed term vectors, and protocol synonyms.
+1. **Retrieve** relevant scenario and road examples with SQLite FTS5/BM25, normalized log-frequency term vectors, and protocol synonyms.
 2. **Generate** from a typed plan for supported scenes, or request full XML from an OpenAI-compatible model.
 3. **Validate** XML syntax, XSDs, and standalone-profile rules through the validator MCP service.
 4. **Simulate and measure** with the simulator MCP service, esmini, and OSI GroundTruth.

@@ -13,6 +13,16 @@ The acceptance command validates the shipped XML pair and checks it against the 
 
 The fixture car starts and finishes at 92 km/h. The default generated [cut-in brief](../examples/cut-in.txt) starts both cars at 100 km/h and asks the traffic car to slow slightly. They have separate acceptance criteria.
 
+## Retrieval regression
+
+After a full bootstrap, run the ranking checks with the pinned corpora.
+
+```bash
+.venv/bin/python -m unittest discover -s tests -p test_retrieval.py -v
+```
+
+The test builds a temporary index and checks the first scenario and map for seven briefs, including the bundled cut-in and braking examples, a junction turn, and protocol IDs. It checks the source, road link and junction topology. A second set of 12 English and Chinese development queries checks the top protocol family, with separate braking checks. These prompts informed tuning and cannot estimate held-out accuracy. Fixture-only installations skip this test. A retrieval match alone does not establish that the planner supports a maneuver.
+
 ## Model evaluation
 
 Start the [native workspace](install.md#start-the-native-web-workspace). The model evaluation is opt-in and runs separately from PR checks:

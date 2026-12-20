@@ -5,6 +5,13 @@
 import re
 from collections import Counter
 
+NUMBER_WORDS = {
+    word: i
+    for i, word in enumerate(
+        "one two three four five six seven eight".split(), 1
+    )
+}
+
 
 def explicit_gaps(prompt):
     """Extract signed metre offsets for uniquely named vehicle types."""
@@ -38,18 +45,7 @@ def explicit_gaps(prompt):
 
 def named_counts(prompt):
     """Minimum counts for positively quantified traffic nouns."""
-    numbers = {
-        "a": 1,
-        "an": 1,
-        "one": 1,
-        "two": 2,
-        "three": 3,
-        "four": 4,
-        "five": 5,
-        "six": 6,
-        "seven": 7,
-        "eight": 8,
-    }
+    numbers = {"a": 1, "an": 1, **NUMBER_WORDS}
     counts = {}
     pattern = (
         r"\b(" + "|".join(numbers) + r"|\d+)\s+(?:passenger\s+)?"
@@ -127,10 +123,8 @@ def reconcile(plan, gaps, counts):
         occupied.add((actor.lane, actor.gap_m))
 
 
-def braking_actor(plan, prompt):
-    """Resolve an emergency stop by category and lateral order."""
-    from studio.agent.highway import Action
-
+def braking_request(prompt):
+    """Extract the side and category of an explicitly requested hard stop."""
     clause = re.search(
         r"\b(?:(left|right)(?:most)?\s+)?(car|bus|truck|vehicle)\b"
         r"(?:(?!\b(?:ego|car|bus|truck|vehicle|not|never)\b)[^.;]){0,70}?"
@@ -139,7 +133,45 @@ def braking_actor(plan, prompt):
     )
     if not clause or prompt.lower()[: clause.start()].rstrip().endswith("ego"):
         return
-    side, kind = clause.groups()
+    return clause.groups()
+
+
+def lead_braking_requirements(prompt):
+    """Recognize the two-lead maneuver independently of generated actors."""
+    from studio.agent.checks import Requirements
+
+    request = braking_request(prompt)
+    if not request or not request[0] or request[1] not in ("car", "vehicle"):
+        return
+    text = " ".join(prompt.lower().split())
+    if not (
+        named_counts(text) == {"car": 2}
+        and re.search(
+            r"\b(?:two|2) cars?\b[^.;]*\b(?:ahead of|in front of) ego\b", text
+        )
+        and re.search(r"\b(?:different|separate) lanes?\b", text)
+    ):
+        return
+    minimum = re.search(
+        r"\b(?:minimum|mininum|at least) (?:of )?(\d+(?:\.\d+)?)"
+        r"\s*(?:km/?h|kph)\b",
+        text,
+    )
+    return Requirements(
+        behavior="lead_braking",
+        braking_lead=request[0],
+        minimum_initial_kmh=float(minimum[1]) if minimum else None,
+    )
+
+
+def braking_actor(plan, prompt):
+    """Resolve an emergency stop by category and lateral order."""
+    from studio.agent.highway import Action
+
+    request = braking_request(prompt)
+    if not request:
+        return
+    side, kind = request
     vehicles = [
         (i, v)
         for i, v in enumerate(plan.traffic, 1)
@@ -152,7 +184,7 @@ def braking_actor(plan, prompt):
         if len(vehicles) > 1 and vehicles[0][1].lane == vehicles[1][1].lane:
             return
     index, vehicle = vehicles[0]
-    if not vehicle.actions:
+    if not any(a.speed_kmh is not None for a in vehicle.actions):
         vehicle.actions.append(Action(at_s=4, speed_kmh=0))
     speed = vehicle.speed_kmh
     for action in sorted(vehicle.actions, key=lambda a: a.at_s):

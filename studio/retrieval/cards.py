@@ -172,7 +172,11 @@ def reference(hit, prompt=""):
     for key in ("symbols", "road_geometry"):
         if card.get(key):
             context[key] = sorted(card[key], key=overlap, reverse=True)[:8]
-    if card.get("example_parameters"):
+    if rows := card.get("joint_parameter_rows"):
+        row = max(rows, key=overlap)
+        if len(str(row)) <= 400:
+            context["joint_parameter_example"] = row
+    elif card.get("example_parameters"):
         context["parameters"] = str(card["example_parameters"])[:180]
     if card.get("initial"):
         context["initial"] = str(card["initial"])[:200]

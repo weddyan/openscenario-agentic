@@ -17,14 +17,16 @@ See [Prompt contribution](../../docs/contributing-prompts.md) and
 
 ## Run lifecycle
 
-For each attempt, the agent:
+The agent selects a route and retrieves references once per run. It repeats generation through assessment when repair is needed.
 
-1. Retrieves scenario examples and a compatible road from the configured retrieval backend.
-2. Selects a typed planner or full-XML generation route.
+1. Selects a typed planner or full-XML route. Explicit junction commands such as “Ego must turn left” stop here in auto mode because the junction planner only supports straight routes.
+2. Retrieves scenario examples and a road, then builds the prompt from the brief and available references.
 3. Writes `scenario.xosc` and `road.xodr` into the attempt directory.
 4. Calls the validator and simulator through MCP. Native uses stdio, and Kubernetes uses independent HTTP services.
 5. Compares measured OSI evidence with the plan and explicit requirements.
 6. If needed, feeds actionable diagnostics into another attempt, subject to the configured attempt budget.
+
+Repair includes measured actor data and duration when available. Full-XML attempts reuse the selected XML references while refreshing schema hints from the latest error. If grading fails, a runnable attempt with fewer failed checks takes priority over an earlier scored attempt. It remains available for review without a score.
 
 The run directory retains the files for each attempt. A completed simulation remains available for inspection even if a later repair or model assessment does not succeed. Treat any draft that did not pass validation and simulation as unvalidated.
 
@@ -51,6 +53,8 @@ The route still uses the normal validation, simulation, and evidence pipeline. I
 ## Requirements and acceptance checks
 
 [`checks.py`](checks.py) defines explicit measurable requirements and compares them to simulation evidence. New measurements should be implemented in the [simulation analyzer](../simulation/README.md); add a hard check here when the measured behavior must gate acceptance.
+
+The agent recognizes written lane counts from one to eight per direction. For a brief specifying two cars ahead in different lanes and a hard stop by the left or right car, it checks the observed lead positions, braking side and any recognized minimum speed independently of the model's plan. These checks cover the bundled English briefs. Other phrasings may still require manual review.
 
 Additional project checks can be registered using the `scenario_studio.checks` Python entry point group. A check receives a `Requirements` object and the complete analyzer evidence dictionary and returns a list of failed checks. An empty list means the plugin found no additional failures.
 

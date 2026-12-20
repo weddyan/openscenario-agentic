@@ -163,6 +163,8 @@ def check(origin, timeout, run_id=None, case="cut-in"):
                 continue
             response.raise_for_status()
             state = response.json()
+            if state["stage"] == "needs_input":
+                raise ValueError(state["summary"])
             if state["stage"] == "failed":
                 if (
                     case == UNSUPPORTED

@@ -1,6 +1,6 @@
-# Upgrading from v0.1.0 to main
+# Upgrading from v0.1.0 to v0.2.0
 
-[PR #9](https://github.com/weddyan/openscenario-agentic/pull/9) changes the built-in SQLite index and introduces a terminal run state. The Python package version alone cannot distinguish these revisions. Record the deployed Git commit or image digest.
+[PR #9](https://github.com/weddyan/openscenario-agentic/pull/9) changes the built-in SQLite index and introduces a terminal run state. Record your current package version, Git commit or image digest before upgrading.
 
 ## Before opening the new index
 

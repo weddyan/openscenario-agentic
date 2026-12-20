@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## [v0.2.0](docs/release-v0.2.0.md)
 
 ### Added
 
 - Recognized ambiguous briefs return `needs_input` before retrieval. HTTP clients receive a question in `summary`. CLI generation returns `question` and exit code 2.
 - Retrieval recognizes selected Chinese traffic phrases and preserves joint parameter sets on import.
+- New [upgrade](docs/upgrading.md) and [troubleshooting](docs/troubleshooting.md) guides cover index migration, client updates and common failures.
 
 ### Changed
 
@@ -13,7 +14,12 @@
 - Ranking accounts for junction topology, maneuver tags and duplicate template variations. XML excerpts prioritize complete events.
 - Generation checks additional lane and lead-braking requirements, rejects explicit unsupported junction turns earlier and uses observed actor data in repairs.
 
-[Changes since v0.1.0](https://github.com/weddyan/openscenario-agentic/compare/v0.1.0...main)
+### Fixed
+
+- A grading timeout now preserves a runnable attempt with fewer failed checks.
+- The README demo animation is visible again.
+
+[Full comparison](https://github.com/weddyan/openscenario-agentic/compare/v0.1.0...v0.2.0)
 
 ## [v0.1.0](https://github.com/weddyan/openscenario-agentic/tree/v0.1.0)
 

@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 cluster=scenario-studio
 bash scripts/assets.sh Linux
-images=(scenario-studio:0.1.0 scenario-studio-validator:0.1.0 scenario-studio-simulator:0.1.0)
+images=(scenario-studio:0.2.0 scenario-studio-validator:0.2.0 scenario-studio-simulator:0.2.0)
 targets=(web validator simulator)
 for i in "${!targets[@]}"; do
   docker build --target "${targets[$i]}" -t "${images[$i]}" -f deploy/Dockerfile .

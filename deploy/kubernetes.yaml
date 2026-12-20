@@ -38,7 +38,7 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001}
       containers:
         - name: studio
-          image: scenario-studio:0.1.0
+          image: scenario-studio:0.2.0
           imagePullPolicy: IfNotPresent
           ports: [{containerPort: 8000}]
           env:
@@ -91,7 +91,7 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 10001}
       containers:
         - name: validator
-          image: scenario-studio-validator:0.1.0
+          image: scenario-studio-validator:0.2.0
           imagePullPolicy: IfNotPresent
           args: [--transport, streamable-http, --host, "0.0.0.0", --port, "8001"]
           ports: [{containerPort: 8001}]
@@ -131,7 +131,7 @@ spec:
       securityContext: {runAsNonRoot: true, runAsUser: 10001, fsGroup: 10001}
       containers:
         - name: simulator
-          image: scenario-studio-simulator:0.1.0
+          image: scenario-studio-simulator:0.2.0
           imagePullPolicy: IfNotPresent
           args: [--transport, streamable-http, --host, "0.0.0.0", --port, "8001"]
           ports: [{containerPort: 8001}]

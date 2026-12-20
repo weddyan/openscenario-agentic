@@ -28,9 +28,15 @@ Environment variables are read when the process starts. Defaults shown here matc
 
 The `scenario-studio web` command also accepts `--host` and `--port`; its defaults are `127.0.0.1` and `8000`. The [Kubernetes manifest](../deploy/kubernetes.yaml) sets both MCP URLs to the internal Services. Keep `STUDIO_SIM_TIMEOUT` consistent on the Studio and simulator Deployments if overriding it. In Kubernetes, model settings are supplied through the `scenario-model` ConfigMap and `STUDIO_API_KEY` through the optional `scenario-model-key` Secret.
 
+## Storage and process scope
+
+Run commands from the repository root for consistent default paths. Set `STUDIO_DATA` to an absolute directory when the indexing process and worker have different working directories. The built-in retriever stores `index.sqlite` there and each run gets a subdirectory under `runs/`. See [upgrading](upgrading.md) before sharing an existing data directory with a newer build.
+
+The bootstrap scripts download into `.runtime/` in the checkout. `STUDIO_RUNTIME` changes the paths the application reads. If you override it, make the required assets available at that location. The native launcher checks for the default `.studio/index.sqlite` when deciding whether to bootstrap.
+
 ## Model endpoint
 
-For Ollama, set `STUDIO_MODEL_URL` to `http://127.0.0.1:11434/v1`; for another provider, use its OpenAI-compatible API base URL, typically ending in `/v1`. The application adds `/chat/completions` to the base URL. Set `STUDIO_API_KEY` only when the selected provider requires a bearer token.
+Leave `STUDIO_MODEL_URL` unset for the native launcher to manage Ollama. Setting it explicitly, even to the default URL, skips automatic startup and model downloads. For a manually managed endpoint, use its OpenAI-compatible API base URL, typically ending in `/v1`. The application adds `/chat/completions` to the base URL. Set `STUDIO_API_KEY` only when the selected provider requires a bearer token.
 
 A remote provider must support OpenAI-compatible chat completions and structured JSON output. For endpoints running outside the pod, follow the [deployment networking steps](../deploy/README.md#ports-restarts-and-remote-models).
 

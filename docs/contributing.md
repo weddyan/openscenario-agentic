@@ -1,4 +1,6 @@
-# Contributing
+# Developer guide
+
+For the pull request process and reporting guidelines, see [Contributing](../CONTRIBUTING.md).
 
 ## Where to start
 
@@ -10,25 +12,50 @@
 
 ## Development checks
 
-Contributions should include focused tests for behavior changes, update related documentation, and preserve the upstream license/attribution for any new data or code. Python is linted and format-checked with Ruff using Google-style docstrings and an 80-column limit. Shell scripts are checked with ShellCheck and format-checked with shfmt using two-space indentation. For design boundaries and extension points, start with the [agent](../studio/agent/README.md), [retrieval](../studio/retrieval/README.md), [validator](../studio/validation/README.md), and [simulation](../studio/simulation/README.md) module guides.
+Choose the smallest setup that exercises the change. Run the commands from the repository root. CI uses the versions in [pre-merge.yml](../.github/workflows/pre-merge.yml).
 
-Run unit tests with:
+### Local checks without simulator assets
+
+Use a virtual environment with Python 3.11 or later. Skip the first command if you already have a compatible `.venv`.
 
 ```bash
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -e . ruff==0.17.7
+.venv/bin/ruff check studio scripts tests
+.venv/bin/ruff format --check studio scripts tests
+.venv/bin/python -m unittest discover -s tests -p test_documents.py -v
+.venv/bin/python -m unittest discover -s tests -p test_model_messages.py -v
+```
+
+Python uses Google-style docstrings and an 80-column line length. For shell changes, use ShellCheck and shfmt with the CI settings.
+
+```bash
+shellcheck scripts/*.sh deploy/*.sh
+shfmt -d -i 2 -ci scripts/*.sh deploy/*.sh
+```
+
+For documentation, check local links and heading anchors, follow the instructions in a clean shell and confirm the stated output. Document which commands require network access, a model or a fresh output directory.
+
+### Full regression suite
+
+Complete the [full bootstrap](install.md#install-python-dependencies-and-runtime-assets) using the same interpreter as the virtual environment. The full suite uses the schemas, simulator and pinned corpora. It does not need a live model.
+
+```bash
+.venv/bin/python scripts/acceptance.py --fixed-cut-in .studio/contributor-cut-in
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Run bootstrap first so the local schemas, simulator assets, and indexed collections required by integration tests are available.
+Use a new fixture directory for each run. For ranking changes, report the expected protocol family and road. Keep development examples separate from held-out evaluation and document any skipped tests.
 
-The end-to-end acceptance script requires a running web service, a working model endpoint, and the simulator assets:
+### Optional model evaluation
+
+Use a running [native workspace](install.md#start-the-native-web-workspace) and a configured model. These cases may send data to the selected provider.
 
 ```bash
-.venv/bin/python scripts/acceptance.py \
-  --origin http://127.0.0.1:8000 \
-  --case cut-in
+.venv/bin/python scripts/acceptance.py --origin http://127.0.0.1:8000 --case cut-in
 ```
 
-Other named cases include `bus-deceleration`, `convoy`, `open-road`, and `lead-braking`. See `scripts/acceptance.py --help` for all options.
+Other cases include `bus-deceleration`, `convoy`, `open-road`, `lead-braking` and `junction-turn`. The last case checks expected rejection. See [evaluation](evaluation.md#model-evaluation) for reporting guidance.
 
 ## Contribute scenario and road data to retrieval
 
@@ -42,7 +69,7 @@ Use the [XML validator guide](../studio/validation/README.md#add-project-specifi
 
 The [pre-merge workflow](../.github/workflows/pre-merge.yml) runs pinned
 Python and shell lint tools and an asset-free unit-test selection in
-`quick`. The `test` job runs the documented fixed cut-in with pinned esmini
-assets, then the full no-model regression suite. Its failure artifact contains only logs, evidence and XML for the synthetic fixed fixture.
+`quick`. The `test` and `test-macos` jobs run the documented fixed cut-in with pinned esmini
+assets, then the full no-model regression suite. Each fixture failure artifact contains only logs, evidence and XML for the synthetic fixed fixture.
 The [real-model acceptance cases](evaluation.md#model-evaluation) run on
 demand and do not gate ordinary pull requests.

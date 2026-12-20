@@ -21,7 +21,15 @@ After a full bootstrap, run the ranking checks with the pinned corpora.
 .venv/bin/python -m unittest discover -s tests -p test_retrieval.py -v
 ```
 
-The test builds a temporary index and checks the first scenario and map for seven briefs, including the bundled cut-in and braking examples, a junction turn, and protocol IDs. It checks the source, road link and junction topology. A second set of 12 English and Chinese development queries checks the top protocol family, with separate braking checks. These prompts informed tuning and cannot estimate held-out accuracy. Fixture-only installations skip this test. A retrieval match alone does not establish that the planner supports a maneuver.
+The [test](../tests/test_retrieval.py) builds a temporary index from both stock corpora. It skips this check if either corpus directory is absent.
+
+| Query set | What is checked |
+| --- | --- |
+| Seven stock briefs and protocol codes | Top scenario family, linked map, source and junction topology |
+| Twelve English and Chinese development queries | Top protocol family and selected braking distinctions |
+| Four additional paraphrases | Maneuver tags for following, longitudinal motion, obstruction and cut-in |
+
+These examples informed tuning. They cannot estimate held-out accuracy. A retrieval match also does not establish that the planner supports a maneuver.
 
 ## Model evaluation
 
@@ -36,31 +44,21 @@ Use synthetic or redacted briefs. The runner downloads the selected result and i
 
 ## Verification matrix
 
-| Environment | Python | esmini | Verification |
-| --- | --- | --- | --- |
-| macOS 27.2.1, Apple Silicon arm64 | 3.12.16 | 3.12.2, build 6513 | Clean full and fixture-only bootstraps, independent OSI readback, local wheel build, and all 35 regression tests passed |
-| GitHub Actions macOS 27 arm64 (`xcode-27`) | 3.12.16 pinned | 3.12.2 pinned | Fixed cut-in and model-free regression suite configured. Hosted run pending. |
-| Debian 12.15 arm64 container on Docker Desktop, x86-64 esmini under QEMU | 3.12.16 | 3.12.2, build 6513 | Fixed cut-in and all 35 regression tests passed using the local project image |
-| Ubuntu 24.04 x86-64 and GitHub Actions | 3.12.12 configured in CI | 3.12.2 pinned | Local clean-container attempt stalled during APT downloads before lint or tests. Updated hosted workflow pending |
-| Managed Kubernetes, Windows, Intel macOS, native Linux ARM64 | — | — | Unverified |
+The table records local observations for specific revisions. Check the [pre-merge workflow runs](https://github.com/weddyan/openscenario-agentic/actions/workflows/pre-merge.yml) for the status of a particular commit. The [developer guide](contributing.md#development-checks) lists the reproduction commands.
 
-The fixed cut-in measured Ego at **100 km/h**, the right-side car starting **100 m** ahead at **92 km/h**, measured onset at **5.35 s**, entry into Ego's lane at **6.60 s**, and duration **13.05 s**. XML validation and measured behavior both passed. The measurement of lateral motion starts after the configured 5 s action trigger.
+| Revision | Environment | Observed result |
+| --- | --- | --- |
+| [PR #9 merge](https://github.com/weddyan/openscenario-agentic/pull/9) | macOS arm64, Python 3.12.16, esmini 3.12.2 | All 46 model-free tests passed. The fixed fixture passed and its trace was read back separately. |
+| v0.1.0 verification | macOS 27.2.1 arm64, Python 3.12.16, esmini 3.12.2 | Clean full and fixture-only bootstraps, local wheel build, fixed fixture and 35 tests passed. |
+| v0.1.0 verification | Debian 12.15 arm64 container, x86-64 esmini under QEMU, Python 3.12.16 | Fixed fixture and 35 tests passed using the local project image. |
 
-### Historical CI and reproduction
+The fixed cut-in measured Ego at **100 km/h**, the right-side car starting **100 m** ahead at **92 km/h**, measured onset at **5.35 s**, entry into Ego's lane at **6.60 s** and duration **13.05 s**. Lateral motion becomes measurable after the configured 5 s action trigger.
 
-[Main run](https://github.com/weddyan/openscenario-agentic/actions/runs/49362901061) and [PR #6 run](https://github.com/weddyan/openscenario-agentic/actions/runs/49362851685) both reported a failed job. GitHub returned no step summaries and the log downloads returned `404 BlobNotFound`. The first historical failure is therefore unconfirmed. On macOS, the baseline `shfmt -d -i 2 -ci scripts/*.sh deploy/*.sh` reproduced a formatting failure in `scripts/local.sh`. With that corrected, Ruff 0.17.7, ShellCheck 0.10.0, shfmt 3.10.0, and all seven selected asset-free tests passed locally.
-
-```bash
-ruff check studio scripts tests
-ruff format --check studio scripts tests
-shellcheck scripts/*.sh deploy/*.sh
-shfmt -d -i 2 -ci scripts/*.sh deploy/*.sh
-.venv/bin/python -m unittest discover -s tests -p test_documents.py -v
-.venv/bin/python -m unittest discover -s tests -p test_model_messages.py -v
-.venv/bin/python -m unittest discover -s tests -v
-```
+The workflow defines Linux x86-64 and macOS arm64 jobs. The local results above do not establish native Linux ARM64, Intel macOS, Windows or managed Kubernetes support.
 
 ## Model evaluation results
+
+These historical v0.1.0 results predate the retrieval and planner changes in [PR #9](https://github.com/weddyan/openscenario-agentic/pull/9). The model-free checks above do not establish current live-model performance.
 
 One run per brief on macOS arm64 with Python 3.12.16, Ollama 0.40.22, `qwen2.5-coder:3b` (digest prefix `f72c60cabf62`) and esmini v3.12.2. The default attempt budget was three. Retries are the final attempt number minus one in the run's `status.json`.
 
@@ -78,8 +76,10 @@ Run the third case with:
 
 These are individual observations, not estimates of model reliability.
 
-## Public release checks still open
+For historical CI diagnostics and the original release checklist, see the [v0.1.0 evaluation notes](https://github.com/weddyan/openscenario-agentic/blob/v0.1.0/docs/evaluation.md). Review [distribution boundaries](../THIRD_PARTY_NOTICES.md#release-distribution-boundaries) before publishing images.
 
-The tracked-source scan checked for common credential patterns, personal absolute paths, and private hostnames. Six sampled demo GIF frames showed the synthetic scenario and application UI. Review the full animation and repository history before changing visibility. The scan was limited to the checkout and sampled frames.
+## Reporting a new evaluation
 
-Confirm that GitHub accepts private vulnerability reports for this repository before publicizing the security reporting channel. Verify the updated hosted workflow and keep container distribution separate pending the [image notice review](../THIRD_PARTY_NOTICES.md#release-distribution-boundaries).
+Record the Git commit, corpus revisions, OS and architecture, Python and simulator versions, model identifier and digest when available, attempt budget and exact synthetic brief. Report XML validity, simulation completion, measured behavior, requests for clarification and unsupported requests separately. Include failures and timeouts in the totals.
+
+For retrieval comparisons, isolate related parameter variations by base template and keep evaluation queries separate from tuning examples. For model comparisons, hold the corpus, checks and retry budget fixed. Share redacted summaries in place of raw model messages or private run data.

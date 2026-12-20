@@ -5,6 +5,14 @@
 import re
 from dataclasses import dataclass
 
+from studio.agent.placement import NUMBER_WORDS
+
+
+def lane_count(match):
+    """Read the numeric or written lane count from a matched phrase."""
+    value = match[1].lower()
+    return int(value) if value.isdigit() else NUMBER_WORDS[value]
+
 
 @dataclass(frozen=True)
 class RoadRequirements:
@@ -16,14 +24,16 @@ class RoadRequirements:
     @classmethod
     def from_prompt(cls, prompt):
         """Read explicit lane counts and minimum simulation durations."""
+        number = r"(\d+|" + "|".join(NUMBER_WORDS) + ")"
         directional = re.search(
-            r"\b(\d+)\s+(?:driving\s+)?lanes?\s+(?:in each|per) direction\b",
+            rf"\b{number}\s+(?:driving\s+)?lanes?\s+"
+            r"(?:in each|per) direction\b",
             prompt,
             re.I,
         )
         total = re.search(
             r"\b(?:totally|in total|a total of|total)\s+"
-            r"(\d+)\s+(?:driving\s+)?lanes?\b",
+            rf"{number}\s+(?:driving\s+)?lanes?\b",
             prompt,
             re.I,
         )
@@ -34,8 +44,8 @@ class RoadRequirements:
             prompt,
             re.I,
         )
-        lanes = int(directional[1]) if directional else None
-        if lanes is not None and total and int(total[1]) != 2 * lanes:
+        lanes = lane_count(directional) if directional else None
+        if lanes is not None and total and lane_count(total) != 2 * lanes:
             raise ValueError("The per-direction and total lane counts disagree")
         return cls(lanes, float(minimum[1]) if minimum else None)
 

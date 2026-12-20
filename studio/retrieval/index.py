@@ -2,7 +2,6 @@
 
 """Persistent hybrid retrieval over XML and user annotations."""
 
-import hashlib
 import json
 import math
 import os
@@ -18,7 +17,13 @@ from studio.retrieval.documents import (
     CODE_RE,
     base_scenario,
     document,
+    parameter_groups,
     variations,
+)
+from studio.retrieval.vocabulary import (
+    excludes_lane_change,
+    expand,
+    maneuver_weights,
 )
 from studio.settings import DATA
 from studio.validation import parse
@@ -35,7 +40,7 @@ ALIASES = {
 
 def tokens(text):
     """Normalize text into searchable terms and protocol aliases."""
-    text = re.sub(r"([a-z])([A-Z])", r"\1 \2", text)
+    text = re.sub(r"([a-z])([A-Z])", r"\1 \2", expand(text))
     words = re.findall(r"[a-z0-9]+", text.lower(), re.ASCII)
     inflections = {
         "brakes": "brake",
@@ -61,15 +66,21 @@ def tokens(text):
 
 def vector(words):
     """Build a deterministic sparse vector from normalized terms."""
-    counts = Counter(
-        int.from_bytes(
-            hashlib.blake2s(w.encode(), digest_size=2).digest(), "big"
+    weights = {word: 1 + math.log(n) for word, n in Counter(words).items()}
+    norm = math.sqrt(sum(w * w for w in weights.values())) or 1
+    return {term: weight / norm for term, weight in weights.items()}
+
+
+def _revector(conn, *, seed_only=False):
+    """Rebuild sparse vectors from the exact terms stored by FTS."""
+    query = "SELECT rowid, tags FROM docs"
+    if seed_only:
+        query += " WHERE source IN (SELECT source FROM seed.docs)"
+    for rowid, tags in conn.execute(query):
+        conn.execute(
+            "UPDATE docs SET vec=? WHERE rowid=?",
+            (json.dumps(vector(tags.split())), rowid),
         )
-        % 1024
-        for w in words
-    )
-    norm = math.sqrt(sum(v * v for v in counts.values())) or 1
-    return {str(k): v / norm for k, v in counts.items()}
 
 
 def connect(db):
@@ -121,6 +132,21 @@ def connect(db):
                     f"WHERE json_extract(document, '$.collection')='{name}'"
                 )
             conn.execute("PRAGMA user_version=3")
+    if conn.execute("PRAGMA user_version").fetchone()[0] < 4:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("CREATE INDEX IF NOT EXISTS docs_kind ON docs(kind)")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS docs_protocol ON docs("
+                "json_extract(document, '$.metadata.protocol_code') "
+                "COLLATE NOCASE)"
+            )
+            conn.execute("PRAGMA user_version=4")
+    if conn.execute("PRAGMA user_version").fetchone()[0] < 5:
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            _revector(conn)
+            conn.execute("PRAGMA user_version=5")
     return conn
 
 
@@ -161,6 +187,11 @@ def ingest(root: Path, source: str, db=DATA / "index.sqlite"):
                 root.resolve()
             ).as_posix()
         if doc["collection"] == "scenario_index":
+            if groups := parameter_groups(xml):
+                # Flat columns remain searchable, but only real rows are
+                # examples. Never cross product values from a joint sweep.
+                doc["payload"]["parameter_groups"] = groups
+                card["joint_parameter_rows"] = [group[0] for group in groups]
             road = meta["referenced_xodr"] or ""
             literal = (
                 card["example_parameters"].get(road.removeprefix("$"), road)
@@ -215,20 +246,71 @@ def ingest(root: Path, source: str, db=DATA / "index.sqlite"):
             )
         )
     with connect(db) as conn:
+        conn.execute(
+            "DELETE FROM terms WHERE rowid IN "
+            "(SELECT rowid FROM docs WHERE source=?)",
+            (source,),
+        )
         conn.execute("DELETE FROM docs WHERE source=?", (source,))
         conn.executemany("INSERT INTO docs VALUES(?,?,?,?,?,?,?,?)", rows)
-        conn.execute("DELETE FROM terms")
         conn.execute(
-            "INSERT INTO terms(rowid,tags) SELECT rowid,tags FROM docs"
+            "INSERT INTO terms(rowid,tags) "
+            "SELECT rowid,tags FROM docs WHERE source=?",
+            (source,),
         )
     return len(rows)
 
 
+def _candidates(conn, words, code, limit):
+    """Shortlist lexical matches while retaining maps and exact protocols."""
+    lexical = {}
+    ids = set()
+    if words:
+        query = " OR ".join(f'"{w}"' for w in sorted(set(words)))
+        # A large map collection must not crowd out scenario candidates.
+        for kind in (".xosc", ".xodr"):
+            matches = conn.execute(
+                "SELECT terms.rowid FROM terms "
+                "JOIN docs ON docs.rowid=terms.rowid "
+                "WHERE terms MATCH ? AND kind=? "
+                "ORDER BY rank, source, path LIMIT ?",
+                (query, kind, max(48, limit)),
+            )
+            for rank, (i,) in enumerate(matches):
+                lexical[i] = 1 / (1 + rank / 10)
+                if kind == ".xosc":
+                    ids.add(i)
+    if code:
+        ids.update(
+            i
+            for (i,) in conn.execute(
+                "SELECT rowid FROM docs WHERE "
+                "json_extract(document, '$.metadata.protocol_code') = ? "
+                "COLLATE NOCASE",
+                (code,),
+            )
+        )
+    if not ids:
+        # A single-example library has an unambiguous default. Avoid
+        # injecting an arbitrary scenario from a larger unrelated corpus.
+        rows = conn.execute(
+            "SELECT rowid FROM docs WHERE kind='.xosc' LIMIT 2"
+        ).fetchall()
+        if len(rows) == 1:
+            ids.add(rows[0][0])
+    return lexical, ids
+
+
 def search(prompt, db=DATA / "index.sqlite", limit=3) -> list[RetrievalHit]:
     """Rank scenario examples and a compatible linked road for a prompt."""
+    if limit < 1:
+        raise ValueError("Provide a positive scenario limit")
     if plugin := backend():
         return plugin.search(prompt, limit)
+    no_lane_change = excludes_lane_change(prompt)
     words = tokens(prompt)
+    if no_lane_change:
+        words = [w for w in words if w not in {"change", "lane"}]
     vocabulary = {
         "darting": "obstructed",
         "occluded": "obstructed",
@@ -241,23 +323,25 @@ def search(prompt, db=DATA / "index.sqlite", limit=3) -> list[RetrievalHit]:
         "swerve": "swerving",
         "merging": "merge",
         "stopped": "stationary",
+        "intersection": "junction",
+        "turns": "turn",
+        "turning": "turn",
     }
     words += [vocabulary[w] for w in words if w in vocabulary]
     query_code = CODE_RE.search(prompt)
+    junction = "junction" in words
+    cues = set(words)
+    weights = maneuver_weights(prompt, cues)
     q = vector(words)
     with connect(db) as conn:
+        conn.execute("BEGIN")
         if not conn.execute("SELECT 1 FROM docs LIMIT 1").fetchone():
             raise ValueError("Empty corpus. Run scenario-studio index first.")
-        lexical = {}
-        if words:
-            for rank, (i,) in enumerate(
-                conn.execute(
-                    "SELECT rowid FROM terms WHERE terms MATCH ? "
-                    "ORDER BY rank LIMIT 100",
-                    (" OR ".join(f'"{w}"' for w in sorted(set(words))),),
-                )
-            ):
-                lexical[i] = 1 / (1 + rank / 10)
+        lexical, ids = _candidates(
+            conn, words, query_code[0] if query_code else None, limit
+        )
+        if not ids and not lexical:
+            return []
         ranked = []
         for (
             i,
@@ -273,7 +357,9 @@ def search(prompt, db=DATA / "index.sqlite", limit=3) -> list[RetrievalHit]:
         ) in conn.execute(
             "SELECT rowid, source, path, kind, tags, vec, excerpt, card, "
             "json_extract(document, '$.embedding_text'), "
-            "json_extract(document, '$.metadata') FROM docs"
+            "json_extract(document, '$.metadata') FROM docs "
+            "WHERE kind='.xodr' OR rowid IN (SELECT value FROM json_each(?))",
+            (json.dumps(list(ids)),),
         ):
             card = json.loads(metadata)
             boost = 0.15 if card.get("events") else 0
@@ -285,7 +371,21 @@ def search(prompt, db=DATA / "index.sqlite", limit=3) -> list[RetrievalHit]:
                 and (info.get("protocol_code") or "").lower()
                 == query_code[0].lower()
             ):
-                boost += 2
+                boost += 5
+            if (
+                junction
+                and info.get("map_requirements", {}).get("road_type")
+                == "Junction"
+            ):
+                boost += 0.45
+            maneuvers = set(info.get("maneuver_tags", []))
+            if no_lane_change and maneuvers & {"LaneChange", "CutIn", "CutOut"}:
+                continue
+            boost += sum(weights.get(tag, 0) for tag in maneuvers)
+            if cues & {"cyclist", "bicycle"} and "Cyclist" in info.get(
+                "actor_types", []
+            ):
+                boost += 0.3
             score = (
                 boost
                 + sum(q.get(k, 0) * v for k, v in json.loads(vec).items())
@@ -308,8 +408,27 @@ def search(prompt, db=DATA / "index.sqlite", limit=3) -> list[RetrievalHit]:
                     },
                 )
             )
-    ranked.sort(key=lambda r: -r[0])
-    scenarios = [r[2] for r in ranked if r[1] == ".xosc"][:limit]
+    ranked.sort(key=lambda r: (-r[0], r[2]["source"], r[2]["path"]))
+    # Independent parameter sweeps of one template should not crowd out
+    # other maneuvers. Preserve distinct protocol variants (e.g. CCRb / CCRs).
+    scenarios = []
+    remaining = []
+    seen = set()
+    for _, kind, hit in ranked:
+        if kind != ".xosc":
+            continue
+        meta = hit["metadata"]
+        key = (
+            hit["source"],
+            meta.get("template_path", hit["path"]),
+            meta.get("protocol_code"),
+        )
+        if not query_code and key in seen:
+            remaining.append(hit)
+        else:
+            seen.add(key)
+            scenarios.append(hit)
+    scenarios = (scenarios + remaining)[:limit]
     maps = [r[2] for r in ranked if r[1] == ".xodr"]
     # Prefer the exact linked map where the source uses a literal reference.
     if scenarios:
@@ -325,11 +444,14 @@ def search(prompt, db=DATA / "index.sqlite", limit=3) -> list[RetrievalHit]:
             required = set(requirements.get("required_features", []))
             if "Straight" in required:
                 compatible &= "Straight" in info.get("geometry_types", [])
-            if requirements.get("road_type") == "Junction":
-                compatible &= bool(info.get("has_junction"))
-            return compatible, item["source"] == scenario["source"] and item[
-                "path"
-            ] in linked
+            needs_junction = (
+                junction or requirements.get("road_type") == "Junction"
+            )
+            return (
+                not needs_junction or bool(info.get("has_junction")),
+                compatible,
+                item["source"] == scenario["source"] and item["path"] in linked,
+            )
 
         maps.sort(key=map_rank, reverse=True)
     return scenarios + maps[:1]
@@ -357,23 +479,43 @@ def upgrade_seed(seed):
             "(SELECT DISTINCT source FROM seed.docs)"
         )
         db.execute("INSERT INTO docs SELECT * FROM seed.docs")
+        if db.execute("PRAGMA seed.user_version").fetchone()[0] < 5:
+            _revector(db, seed_only=True)
         db.execute("DELETE FROM terms")
         db.execute("INSERT INTO terms(rowid,tags) SELECT rowid,tags FROM docs")
 
 
-def xml_reference(hit: RetrievalHit, prompt: str, budget: int = 3200) -> str:
+def xml_reference(
+    hit: RetrievalHit,
+    prompt: str,
+    budget: int = 3200,
+    *,
+    db=DATA / "index.sqlite",
+) -> str:
     """Use source subtrees when the full reference exceeds the prompt budget."""
+    if budget <= 0:
+        return ""
     template = hit.get("xosc_template")
     if template is None:
         info = hit.get("metadata") or {}
         if (
             os.getenv("STUDIO_RETRIEVER", "sqlite") != "sqlite"
             or not info.get("source_repo")
-            or not hit["path"].endswith(".xosc")
+            or not hit["path"].lower().endswith(".xosc")
         ):
             return hit.get("xml", "")[:budget]
-        doc = indexed_document(f"{info['source_repo']}/{hit['path']}")
-        template = doc["payload"]["xosc_template"]
+        # Different source names can map to the same canonical repository.
+        # Look up the selected row by its primary key, even after reindexing.
+        with connect(db) as conn:
+            row = conn.execute(
+                "SELECT json_extract(document, '$.payload.xosc_template') "
+                "FROM docs WHERE source=? AND path=? "
+                "AND json_extract(card, '$.digest') IS ?",
+                (hit["source"], hit["path"], hit.get("card", {}).get("digest")),
+            ).fetchone()
+        if not row or not row[0]:
+            return hit.get("xml", "")[:budget]
+        template = row[0]
     if len(template) <= budget:
         return template
     from lxml.etree import tostring
@@ -382,21 +524,25 @@ def xml_reference(hit: RetrievalHit, prompt: str, budget: int = 3200) -> str:
     query = set(tokens(prompt))
     pieces = []
     for xpath, allowance in [
+        # Select a complete event first. Mixing independent triggers and
+        # actions across events can teach a maneuver the source never defined.
+        ("//Event", budget),
         ("Entities/ScenarioObject", 600),
         ("Storyboard/Init/Actions/Private/PrivateAction", 650),
-        ("//Event/StartTrigger/ConditionGroup/Condition", 800),
-        ("//Event/Action", 1150),
     ]:
-        candidates = [
-            tostring(n, encoding="unicode", with_tail=False)
-            for n in root.xpath(xpath)
-        ]
-        candidates = [part for part in candidates if len(part) <= allowance]
-        if candidates:
-            pieces.append(
-                max(
-                    candidates,
-                    key=lambda part: len(query.intersection(tokens(part))),
+        allowance = min(allowance, budget - sum(len(p) + 1 for p in pieces))
+        if allowance <= 0:
+            break
+        candidates = []
+        for node in root.xpath(xpath):
+            part = tostring(node, encoding="unicode", with_tail=False)
+            if len(part) <= allowance:
+                # A matching event name breaks ties with incidental attributes.
+                score = (
+                    len(query.intersection(tokens(part))),
+                    len(query.intersection(tokens(node.get("name", "")))),
                 )
-            )
+                candidates.append((score, part))
+        if candidates:
+            pieces.append(max(candidates, key=lambda pair: pair[0])[1])
     return "\n".join(pieces)

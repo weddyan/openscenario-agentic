@@ -111,5 +111,7 @@ def main():
             )
         )
     print(json.dumps(result, indent=2, ensure_ascii=False))
+    if isinstance(result, dict) and result.get("stage") == "needs_input":
+        sys.exit(2)
     if isinstance(result, dict) and result.get("stage") == "failed":
         sys.exit(1)

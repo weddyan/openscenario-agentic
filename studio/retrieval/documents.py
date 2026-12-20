@@ -107,6 +107,22 @@ def protocol(name, header, parameters, events):
     return ""
 
 
+def parameter_groups(xml):
+    """Keep ordered alternatives together within each joint distribution."""
+    return [
+        [
+            {
+                a.get("parameterRef"): a.get("value")
+                for a in row.findall("ParameterAssignment")
+            }
+            for row in distribution.findall("ParameterValueSet")
+        ]
+        for distribution in xml.xpath(
+            "//ValueSetDistribution[ParameterValueSet]"
+        )
+    ]
+
+
 def variations(xml):
     """Collect deterministic parameter values from a scenario variation."""
     values = defaultdict(list)

@@ -84,6 +84,14 @@ function downloads() {
 }
 function present(run) {
   active=run;
+  if (run.stage==='needs_input') {
+    progress('queued');
+    badge('More detail needed','warn');
+    el('feedback').textContent=run.summary;
+    el('confidence').textContent='Waiting for your input';
+    el('code').textContent='Update the description and generate again.';
+    return;
+  }
   el('model-details').hidden = false;
   const ready=run.replayable;
   const matched=ready && run.outcome==='matched';
@@ -126,7 +134,7 @@ async function follow(id,restore) {
       selectExample();
       restore=false;
     }
-    if (['complete','failed'].includes(run.stage)) {present(run); return;}
+    if (['complete','failed','needs_input'].includes(run.stage)) {present(run); return;}
     progress(run.stage);
     badge(run.stage==='repair'?'Refining':run.stage==='queued'?'Waiting for worker':'Working','busy');
     await new Promise(resolve=>setTimeout(resolve,900));

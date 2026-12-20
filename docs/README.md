@@ -1,6 +1,6 @@
 # Scenario Studio documentation
 
-These guides follow the current development branch. For differences from the tagged release, see the [changelog](../CHANGELOG.md) and [upgrade instructions](upgrading.md).
+These guides follow the current development branch. See the [v0.2.0 release notes](release-v0.2.0.md), [changelog](../CHANGELOG.md) and [upgrade instructions](upgrading.md).
 
 ## Start here
 

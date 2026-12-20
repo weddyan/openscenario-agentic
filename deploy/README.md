@@ -207,8 +207,8 @@ for target in web validator simulator; do
     image="$image-$target"
   fi
   docker build --target "$target" -f deploy/Dockerfile \
-    -t "$registry/$image:0.1.0" .
-  docker push "$registry/$image:0.1.0"
+    -t "$registry/$image:0.2.0" .
+  docker push "$registry/$image:0.2.0"
 done
 ```
 

@@ -5,7 +5,7 @@ Turn a driving brief into **OpenSCENARIO XML and an OpenDRIVE road**, run them i
 [Quickstart](#quickstart) · [Documentation](docs/README.md) · [CLI](docs/cli.md) · [API](studio/web/README.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 > [!NOTE]
-> These instructions follow `main`. For the tagged version, see [v0.1.0](https://github.com/weddyan/openscenario-agentic/tree/v0.1.0). Upgrading an existing index or polling client? Read the [migration guide](docs/upgrading.md).
+> These instructions follow `main`. See the [v0.2.0 release notes](docs/release-v0.2.0.md) for highlights and compatibility changes. Upgrading an existing index or polling client? Read the [migration guide](docs/upgrading.md).
 
 ## Quickstart
 

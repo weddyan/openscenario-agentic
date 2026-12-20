@@ -34,10 +34,13 @@ import time
 import httpx
 
 with httpx.Client(base_url="http://127.0.0.1:8000", timeout=10) as client:
-    response = client.post("/api/runs", json={
-        "prompt": "Emergency braking",
-        "options": {"version": "1.2", "weather": "auto", "mode": "auto"},
-    })
+    response = client.post(
+        "/api/runs",
+        json={
+            "prompt": "Emergency braking",
+            "options": {"version": "1.2", "weather": "auto", "mode": "auto"},
+        },
+    )
     response.raise_for_status()
     path = "/api/runs/" + response.json()["id"]
     deadline = time.monotonic() + 300

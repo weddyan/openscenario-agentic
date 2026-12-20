@@ -2,60 +2,29 @@
 
 ## How RAG works
 
-Retrieval-augmented generation (RAG) gives the language model relevant
-examples when it handles a new request. For example, a brief that says
-“a vehicle merges in front of Ego from the right” can retrieve a scenario
-indexed as a right-side cut-in.
+Retrieval-augmented generation gives the model examples from a local library. A brief such as “a vehicle merges in front of Ego from the right” can retrieve a right-side cut-in. An example supplies context. The generated pair still goes through [validation](../validation/README.md) and [simulation](../simulation/README.md).
 
-1. **Index.** Scenario Studio reads your OpenSCENARIO and OpenDRIVE files,
-   extracts searchable descriptions and structure, and stores them in
-   `STUDIO_DATA/index.sqlite` (normally `.studio/index.sqlite`).
-2. **Retrieve.** When a brief arrives, the retriever ranks scenario examples
-   and looks for a compatible road. It prefers a resolved map reference
-   from the highest-ranked scenario when that map is compatible.
-3. **Generate.** The agent supplies the brief and compact reference excerpts
-   to the model. The same index can serve later requests without retraining
-   the model. Validation and simulation still check the generated result.
+Start with the [isolated import example](examples/README.md) to try the workflow without a model. For existing installations, see [upgrading the index](../../docs/upgrading.md#upgrade-the-built-in-index).
 
-The default backend combines SQLite FTS5 keyword search (BM25), normalized
-sparse log-frequency term vectors, vocabulary aliases, and scenario/map
-compatibility. The vectors represent terms, so clear English descriptions
-and concrete maneuver vocabulary improve discoverability. The default CLI
-search returns up to three scenarios and one map. The agent requests up to
-one scenario and one map for model context.
+### What the SQLite retriever ranks
 
-SQLite ranks scenarios and maps separately with BM25. The agent reranks
-up to 48 lexical scenario candidates with term vectors and metadata.
-Exact protocol matches also enter this set, even when they fall below
-the lexical cutoff. Python callers can raise the candidate count by
-requesting more than 48 results from `search`. Cut-in, cut-out, and
-junction turn requests favor matching maneuver tags. All maps remain
-eligible so a linked road can win even
-when its filename shares no query terms. Junction requests prioritize
-junction topology before lane compatibility and linked paths.
+| Step | Behavior |
+| --- | --- |
+| Import | Read XML and optional sidecars. Store the source, paths, descriptors, normalized terms and vectors in `STUDIO_DATA/index.sqlite`. Reimporting replaces one source and its full-text entries in a transaction. |
+| Recall | Search scenarios and roads separately with SQLite FTS5 and BM25. The default shortlist includes up to 48 lexical matches per type. Exact protocol matches also enter the scenario candidate set. |
+| Rank | Combine lexical rank, cosine similarity and metadata such as maneuver tags, participants and junction requirements. Recognized lane-change prohibitions exclude conflicting maneuver tags. |
+| Diversify | Unless the query names a protocol, show different source, template and protocol combinations before repeated parameter variations. |
+| Select a map | Consider all indexed maps. For a selected scenario, prefer required junction topology, lane and geometry compatibility, then a linked map from the same source. |
 
-With multiple indexed scenarios and no scenario match, the backend
-returns only a matching road or an empty list. A single-scenario corpus
-keeps its sole example as a default. An entirely empty index still
-raises a configuration error. Reimporting one source updates its own
-FTS entries in the same transaction. Existing SQLite indexes acquire
-the lookup indexes automatically on first use.
+The CLI returns up to three scenarios and one map. Generation requests up to one of each. Inspect `metadata` and `card.resolved_roads` before using a reference. Map ranking cannot prove that a specific route is drivable. See the [ranking regression tests](../../docs/evaluation.md#retrieval-regression) for representative queries.
 
-SQLite schema v5 rebuilds vectors from existing tokens on first use.
-Each term has weight `1 + ln(count)` before L2 normalization. The dot
-product computes cosine similarity without hash collisions. Chinese
-traffic phrases in [the vocabulary](vocabulary.py) add English search
-cues. This covers specific phrases, not general translation. Unless the
-query specifies a protocol, different base templates rank ahead of
-repeated sweeps of the same template and protocol.
+An empty database raises a configuration error. A library with a single scenario uses it as a fallback. With several scenarios and no matching scenario, a query can return only a map or an empty list.
 
-Reindex the original XML to import new annotation cues and joint
-parameter distributions. The `payload.parameter_groups` arrays keep
-each distribution separate and preserve its alternative rows. Flat
-`key_parameters` are search summaries. Do not combine their values
-independently. The prompt uses one intact joint row when it fits.
-For large XML templates the agent selects a complete event within the
-budget to keep its trigger and actions together.
+### Vector and parameter representation
+
+Schema 5 uses the normalized term as the vector key. Each weight starts at `1 + ln(count)`. After L2 normalization, the dot product gives cosine similarity without hash collisions. The [traffic vocabulary](vocabulary.py) expands selected Chinese phrases into English search terms. Retrieval still depends on vocabulary overlap. The default backend requires no embedding server.
+
+For joint parameter sweeps, each array in `payload.parameter_groups` preserves alternatives from one distribution. Keep each row together. Combining values independently from the flat `key_parameters` summary can create a case the source never defined. The agent can include an intact example row in the prompt. When the XML exceeds the reference budget, the agent prioritizes a complete event so its trigger stays with its actions.
 
 ## What is an example card?
 

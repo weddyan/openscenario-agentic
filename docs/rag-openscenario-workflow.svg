@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1140" height="880" viewBox="0 0 1140 880" role="img" aria-labelledby="title description">
   <title id="title">Scenario Studio generation and validation workflow</title>
-  <desc id="description">Indexed corpora and a web or CLI brief supply retrieval and prompt context. The agent compiles a typed plan or obtains XML from a model, saves the attempt, calls two independent MCP services, and checks measured evidence. Eligible failures feed another generation attempt using the existing retrieval context. The selected artifacts remain available for review.</desc>
+  <desc id="description">Recognized ambiguities return needs_input before retrieval. Other requests use the indexed corpora and the original brief. The agent compiles a typed plan or obtains XML from a model, saves the attempt, calls two independent MCP services, and checks measured evidence. Eligible failures feed another generation attempt using the existing retrieval context. The selected artifacts remain available for review.</desc>
   <style>
     text { font-family: system-ui, sans-serif; fill: #17241f; }
     .title { font-size: 30px; font-weight: 700; }
@@ -37,13 +37,14 @@
 
   <rect class="card" x="600" y="100" width="476" height="90" rx="12"/>
   <text class="heading" x="620" y="131">Web or CLI request</text>
-  <text class="body" x="620" y="159">Natural-language brief and output options</text>
+  <text class="body" x="620" y="159">Driving brief and output options</text>
+  <text class="mono" x="620" y="178">Ambiguous brief → needs_input when recognized</text>
 
   <path class="flow" d="M302 190 V228"/>
   <path class="flow" d="M838 190 V228"/>
   <rect class="card" x="64" y="228" width="1012" height="107" rx="12"/>
   <text class="heading" x="84" y="259">1. Retrieve references and prepare context</text>
-  <text class="body" x="84" y="285">Rank examples with SQLite FTS5 / BM25, hashed term vectors, vocabulary aliases, and road compatibility.</text>
+  <text class="body" x="84" y="285">Rank with BM25, sparse term vectors, traffic vocabulary, maneuver tags and road compatibility.</text>
   <text class="body" x="84" y="310">Combine the original brief, explicit constraints, and compact scenario and map references.</text>
 
   <path class="flow" d="M302 335 V374"/>

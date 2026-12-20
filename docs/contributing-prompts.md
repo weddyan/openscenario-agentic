@@ -1,8 +1,20 @@
 # Contribute scenario prompts
 
 A prompt describes the scenario and the measurements that distinguish a match.
-Use English so the built-in terminology, retrieval ranking, and explicit
-constraint parsers can recognize the details.
+Use English for reproducible numeric constraint checks. The [retrieval
+vocabulary](../studio/retrieval/vocabulary.py) recognizes selected Chinese
+phrases such as “前车突然急刹”. English and Chinese prompts can retrieve
+the same example while producing different constraint coverage.
+
+## Handle an ambiguous request
+
+A bare “Emergency braking” or “急刹车” asks for clarification before any
+model call. Identify the actor in the revised brief, for example “The lead
+car brakes hard after 4 seconds.” Include the full original context when
+resubmitting. Only recognized patterns trigger a question. Explicitly
+describe any detail that must be verified.
+
+See [CLI exit codes](cli.md#generation-exit-codes) and [HTTP polling](../studio/web/README.md#submit-and-poll-a-run).
 
 ## Write a reproducible brief
 

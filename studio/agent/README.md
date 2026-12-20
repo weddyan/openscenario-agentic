@@ -17,7 +17,9 @@ See [Prompt contribution](../../docs/contributing-prompts.md) and
 
 ## Run lifecycle
 
-The agent selects a route and retrieves references once per run. It repeats generation through assessment when repair is needed.
+The agent checks for [recognized ambiguities](../../docs/contributing-prompts.md#handle-an-ambiguous-request) first. A run ending in `needs_input` has no generation attempts. Submit the revised brief as a new run.
+
+For a supported brief the agent retrieves references once. Repairs repeat generation through assessment with the same references.
 
 1. Selects a typed planner or full-XML route. Explicit junction commands such as “Ego must turn left” stop here in auto mode because the junction planner only supports straight routes.
 2. Retrieves scenario examples and a road, then builds the prompt from the brief and available references.

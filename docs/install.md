@@ -1,15 +1,16 @@
 # Install and run locally
 
+Choose [fixture-only setup](#install-the-fixed-example) to run the shipped XML or [full setup](#install-python-dependencies-and-runtime-assets) for generation and stock retrieval. Both paths use the same virtual environment. If you already have an index from v0.1.0, read the [upgrade guide](upgrading.md) first.
+
 ## Native prerequisites
 
-Use Python 3.11 or newer, Git, curl, unzip, shasum, and a supported esmini runtime. Install Ollama if you plan to use a local model. For Docker and Kubernetes, follow the deployment guide for [macOS](../deploy/README.md#local-k3d-on-macos), [Linux](../deploy/README.md#local-k3d-on-linux), or a [managed cluster](../deploy/README.md#deploy-to-a-managed-kubernetes-cluster).
+Use Python 3.11 or newer, Git, curl, unzip, shasum, and a platform supported by the bundled esmini download. Install Ollama if you plan to use a local model. For Docker and Kubernetes, follow the deployment guide for [macOS](../deploy/README.md#local-k3d-on-macos), [Linux](../deploy/README.md#local-k3d-on-linux), or a [managed cluster](../deploy/README.md#deploy-to-a-managed-kubernetes-cluster).
 
 ### macOS
 
-These commands use Homebrew. If Homebrew is not installed, install it using its [official instructions](https://brew.sh/). If the installer prints instructions for adding Homebrew to `PATH`, complete them or open a new terminal before running `brew install`:
+These commands use Homebrew. If needed, follow the [Homebrew installation instructions](https://brew.sh/) first and add Homebrew to your shell path.
 
 ```bash
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 brew install python@3.12 git curl unzip
 ```
 
@@ -114,7 +115,7 @@ unset STUDIO_MODEL_URL
 bash scripts/local.sh native
 ```
 
-Open [the local workspace](http://127.0.0.1:8000). The launcher bootstraps missing assets and index data and enables native replay for loopback use. To change the port, run `PORT=8081 bash scripts/local.sh native`.
+Open [the local workspace](http://127.0.0.1:8000). The launcher runs bootstrap when the CLI or default index file is missing and enables native replay for loopback use. If you started with fixture-only setup, run the full bootstrap with the same Python interpreter first. To change the port, run `PORT=8081 bash scripts/local.sh native`.
 
 To shut down from another terminal, run this from the repository root:
 

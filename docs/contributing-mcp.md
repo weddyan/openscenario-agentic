@@ -100,7 +100,9 @@ requests assembled by Studio over HTTP. Studio invokes the MCP tools itself.
    for review and skips grading.
 4. **Decide.** Studio combines the score with its checks and attempt budget.
    If a behavioral mismatch triggers another attempt, the `repair` object
-   carries `observed`, `issues`, and `assessment` from the last attempt.
+   carries `observed`, `duration_s`, `issues` and `assessment` from the last
+   attempt. The observed data can be plan summaries, junction measurements
+   or actor records from the motion analyzer.
 
 See the [generation pipeline](../studio/agent/pipeline.py) for the exact
 payloads. In the web workspace, expand **Model messages** to inspect the

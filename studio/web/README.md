@@ -24,10 +24,52 @@ The default queue and run data are local to the process and persistent `STUDIO_D
 
 `POST /api/runs` accepts a prompt and optional `options` for `version`, `weather`, and `mode`. The URL fragment can reopen a run after refreshing the browser.
 
-Poll until the stage is `complete`, `failed` or `needs_input`. In the
-last case, show the question in `summary` and submit a new request with
-the complete revised brief. No model or simulator has run. The CLI
-returns `question` in the run JSON and exits with status 2 in this case.
+## Submit and poll a run
+
+Start `scenario-studio web` as shown above. Run this Python example from a second shell with the virtual environment active. It deliberately asks an ambiguous question so you can test the client without a model call.
+
+```python
+import time
+
+import httpx
+
+with httpx.Client(base_url="http://127.0.0.1:8000", timeout=10) as client:
+    response = client.post(
+        "/api/runs",
+        json={
+            "prompt": "Emergency braking",
+            "options": {"version": "1.2", "weather": "auto", "mode": "auto"},
+        },
+    )
+    response.raise_for_status()
+    path = "/api/runs/" + response.json()["id"]
+    deadline = time.monotonic() + 300
+    while time.monotonic() < deadline:
+        status = client.get(path).raise_for_status().json()
+        if status["stage"] in {"complete", "failed", "needs_input"}:
+            print(status["stage"], status["summary"])
+            break
+        time.sleep(1)
+    else:
+        raise TimeoutError(f"Check the run later at {path}")
+```
+
+Expect `needs_input` and a question about who should brake. Submit a **new** POST with the complete revised prompt and options. A client timeout stops polling locally. The server may continue processing the original run.
+
+### Run status contract
+
+- A successful POST returns HTTP 202 and an `id`. Supply a nonblank prompt of at most 8,000 characters. Options use the [CLI generation values](../../docs/cli.md#generate-a-scenario).
+- Poll the status route until a terminal `stage` appears. During processing, stages include `queued`, `retrieve`, `generate`, `validate`, `simulate`, `assess` and `repair`. Short stages may pass between polls.
+- On `complete`, inspect `outcome` for `matched` or `review`. A score may be null. Use the evidence endpoint for `evidence`, `grade` and `failures`.
+- On `failed`, inspect `summary` and `files` for diagnostics and available drafts. On `needs_input`, display `summary` and invite the user to revise the brief.
+- Download only names listed in `files`. Check `replayable` before invoking replay. The API selects the retained attempt, which may be earlier than the final one.
+
+| HTTP status | Likely cause | Client action |
+| --- | --- | --- |
+| 404 | Unknown run or unrecognized file name | Check the run ID and file name. |
+| 409 | Requested artifact or replay is unavailable | Refresh the run status and inspect `files`. |
+| 422 | Invalid prompt, options or identifier format | Correct the request before submitting it again. |
+| 429 | Worker queue is full | Back off before submitting another request. |
 
 ## Model messages
 
